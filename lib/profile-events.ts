@@ -1,0 +1,107 @@
+import {
+  BUSINESS_VOTE_THRESHOLD_MIN,
+  fetchEventSummariesByIds,
+  fetchEventsByCreatorId,
+  fetchUpcomingEvents,
+  type EventSummary,
+} from '@/lib/events'
+import { eventMatchesSelectedCities } from '@/lib/cities'
+import { supabase } from '@/lib/supabase'
+
+export type ProfileVotedEvent = EventSummary & {
+  points_spent: number
+}
+
+export type BusinessProfileEvents = {
+  claimedEvents: EventSummary[]
+  availableEvents: EventSummary[]
+}
+
+export async function fetchProfileEvents(userId: string): Promise<{
+  organizedEvents: EventSummary[]
+  votedEvents: ProfileVotedEvent[]
+}> {
+  const [organizedEvents, votesResult] = await Promise.all([
+    fetchEventsByCreatorId(userId),
+    supabase.from('event_votes').select('event_id, points_spent').eq('user_id', userId),
+  ])
+  if (votesResult.error) throw votesResult.error
+
+  const voteRows = votesResult.data ?? []
+  const votedEventSummaries = await fetchEventSummariesByIds(
+    voteRows.map((vote) => vote.event_id)
+  )
+  const pointsByEventId = new Map(voteRows.map((vote) => [vote.event_id, vote.points_spent]))
+  const votedEvents = votedEventSummaries.map((event) => {
+    const pointsSpent = pointsByEventId.get(event.id)
+    if (pointsSpent === undefined) {
+      throw new Error(`Could not load points invested for event ${event.id}.`)
+    }
+    return { ...event, points_spent: pointsSpent }
+  })
+
+  return { organizedEvents, votedEvents }
+}
+
+export async function fetchBusinessProfileEvents(
+  activityCities: string[],
+  businessVoteThreshold: number
+): Promise<BusinessProfileEvents> {
+  if (activityCities.length === 0) {
+    return { claimedEvents: [], availableEvents: [] }
+  }
+
+  const upcomingEvents = await fetchUpcomingEvents()
+  const relevantEvents = upcomingEvents.filter(
+    (event) =>
+      event.total_points >= BUSINESS_VOTE_THRESHOLD_MIN &&
+      eventMatchesSelectedCities(event, activityCities)
+  )
+  const eventsWithClaimStatus: Array<{
+    event: EventSummary
+    claimedByMe: boolean
+    claimedByOrganization: boolean
+  }> = []
+  const batchSize = 8
+
+  for (let start = 0; start < relevantEvents.length; start += batchSize) {
+    const batch = relevantEvents.slice(start, start + batchSize)
+    const batchResults = await Promise.all(
+      batch.map(async (event) => {
+        const { data, error } = await supabase.rpc('get_event_demand_summary', {
+          p_event_id: event.id,
+        })
+        if (error) throw error
+        if (
+          !data ||
+          typeof data !== 'object' ||
+          Array.isArray(data)
+        ) {
+          throw new Error('Could not load organizer status for this event.')
+        }
+
+        const claimedOrgName = data.claimed_org_name
+        return {
+          event,
+          claimedByMe: data.claimed_by_me === true,
+          claimedByOrganization: typeof claimedOrgName === 'string' && claimedOrgName.length > 0,
+        }
+      })
+    )
+    eventsWithClaimStatus.push(...batchResults)
+  }
+
+  return {
+    claimedEvents: eventsWithClaimStatus
+      .filter(({ claimedByMe }) => claimedByMe)
+      .map(({ event }) => event),
+    availableEvents: eventsWithClaimStatus
+      .filter(
+        ({ event, claimedByMe, claimedByOrganization }) =>
+          !claimedByMe &&
+          !claimedByOrganization &&
+          event.total_points >= businessVoteThreshold
+      )
+      .map(({ event }) => event),
+  }
+}

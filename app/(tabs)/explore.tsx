@@ -26,6 +26,7 @@ import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { HomeHeader } from '@/components/home/HomeHeader'
 import { AfterhoursTheme } from '@/constants/Colors'
+import { useGoingEventIds } from '@/hooks/useGoingEventIds'
 import { useAllUpcomingEvents } from '@/hooks/usePopularEvents'
 import { useUserLocation } from '@/hooks/useUserLocation'
 import { useAuth } from '@/lib/auth-context'
@@ -37,6 +38,7 @@ export default function ExploreTabScreen() {
   const { locationLabel, coordinate, isLoading, refreshLocation } = useUserLocation()
   const { events, loading, error, reload } = useAllUpcomingEvents(coordinate, !isLoading)
   const { session, refreshProfile } = useAuth()
+  const { goingIds, reload: reloadGoingIds } = useGoingEventIds()
   const { unreadCount } = useNotifications(session?.user.id ?? null, coordinate)
   const [filters, setFilters] = useState<ExploreFiltersState>(DEFAULT_EXPLORE_FILTERS)
   const [filtersVisible, setFiltersVisible] = useState(false)
@@ -105,7 +107,7 @@ export default function ExploreTabScreen() {
     if (refreshing) return
     setRefreshing(true)
     setRefreshError(null)
-    const results = await Promise.allSettled([reload(false), refreshProfile()])
+    const results = await Promise.allSettled([reload(false), refreshProfile(), reloadGoingIds()])
     const failedResult = results.find(
       (result): result is PromiseRejectedResult => result.status === 'rejected'
     )
@@ -173,6 +175,7 @@ export default function ExploreTabScreen() {
         <FlatList
           data={displayedEvents}
           keyExtractor={(event) => event.id}
+          extraData={goingIds}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           alwaysBounceVertical
@@ -339,7 +342,7 @@ export default function ExploreTabScreen() {
           }
           renderItem={({ item }) => (
             <View style={styles.cardRow}>
-              <EventListCard event={item} onPress={openEvent} />
+              <EventListCard event={item} onPress={openEvent} going={goingIds.has(item.id)} />
             </View>
           )}
         />

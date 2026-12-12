@@ -8,14 +8,17 @@ import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
 export function EventListCard({
   event,
   onPress,
+  going = false,
 }: {
   event: EventSummary
   onPress: (eventId: string) => void
+  /** The signed-in user already marked "I'm going" on this event. */
+  going?: boolean
 }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`View ${event.artist_name} at ${event.venue_name}`}
+      accessibilityLabel={`View ${event.artist_name} at ${event.venue_name}${going ? ". You're going" : ''}`}
       onPress={() => onPress(event.id)}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
       <Image source={{ uri: event.artist_image_url }} style={styles.image} resizeMode="cover" />
@@ -51,7 +54,14 @@ export function EventListCard({
         <View style={styles.pointsRow}>
           <Feather name="star" size={13} color={AfterhoursTheme.lime} />
           <Text style={styles.points}>{event.total_points} POINTS</Text>
-          <Feather name="arrow-up-right" size={15} color={AfterhoursTheme.textSecondary} />
+          {going ? (
+            <View style={styles.goingBadge}>
+              <Feather name="check" size={11} color={AfterhoursTheme.textPrimary} />
+              <Text style={styles.goingBadgeText}>I’M GOING</Text>
+            </View>
+          ) : (
+            <Feather name="arrow-up-right" size={15} color={AfterhoursTheme.textSecondary} />
+          )}
         </View>
       </View>
     </Pressable>
@@ -110,6 +120,23 @@ const styles = StyleSheet.create({
   },
   hypedBadgeText: {
     color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  goingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#3A3A3D',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  goingBadgeText: {
+    color: AfterhoursTheme.textPrimary,
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.5,

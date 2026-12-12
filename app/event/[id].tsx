@@ -27,7 +27,6 @@ import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { eventMatchesSelectedCities, resolveEventCity } from '@/lib/cities'
 import {
-  BUSINESS_VOTE_THRESHOLD,
   formatEventDate,
   type EventQuestion,
   type EventRecord,
@@ -42,9 +41,22 @@ const budgetOptions = [
   { value: 'over_200', label: 'Over 200 RON' },
 ] as const
 
+const arrivalTimeOptions = [
+  { value: '17:30:00', label: 'Before 18:00' },
+  { value: '19:00:00', label: '18:00–20:00' },
+  { value: '21:00:00', label: '20:00–22:00' },
+  { value: '23:30:00', label: 'After 22:00' },
+] as const
+
+const peopleOptions = ['Just me', '2 people', '3–4 people', '5 or more'] as const
+type BudgetValue = (typeof budgetOptions)[number]['value']
+
 type EventRsvp = {
   budget: string
   answers: Record<string, string>
+  arrival_time: string | null
+  vitp_tickets: boolean | null
+  unforgettable: string | null
 }
 
 type DemandSummary = {
@@ -67,7 +79,14 @@ export default function EventDetailsScreen() {
   const { id, created } = useLocalSearchParams<{ id?: string | string[]; created?: string | string[] }>()
   const eventId = Array.isArray(id) ? id[0] : id
   const createdParam = Array.isArray(created) ? created[0] : created
-  const { session, profile, isBusiness, activityCities, refreshProfile } = useAuth()
+  const {
+    session,
+    profile,
+    isBusiness,
+    activityCities,
+    businessVoteThreshold,
+    refreshProfile,
+  } = useAuth()
   const [event, setEvent] = useState<EventRecord | null>(null)
   const [creator, setCreator] = useState<EventCreator | null>(null)
   const [creatorLoading, setCreatorLoading] = useState(false)
@@ -79,8 +98,11 @@ export default function EventDetailsScreen() {
   const [demandSummary, setDemandSummary] = useState<DemandSummary | null>(null)
   const [claimedLocally, setClaimedLocally] = useState(false)
   const [showRsvpForm, setShowRsvpForm] = useState(false)
-  const [budget, setBudget] = useState<(typeof budgetOptions)[number]['value']>('under_50')
+  const [budget, setBudget] = useState<BudgetValue | ''>('')
   const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [arrivalTime, setArrivalTime] = useState('')
+  const [vitpTickets, setVitpTickets] = useState<boolean | null>(null)
+  const [unforgettable, setUnforgettable] = useState('')
   const [pointsToSpend, setPointsToSpend] = useState('1')
   const [balanceOverride, setBalanceOverride] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -262,7 +284,7 @@ export default function EventDetailsScreen() {
     const [rsvpResult, voteResult] = await Promise.all([
       supabase
         .from('event_rsvps')
-        .select('budget, answers')
+        .select('budget, answers, arrival_time, vitp_tickets, unforgettable')
         .eq('event_id', eventId)
         .eq('user_id', session.user.id)
         .maybeSingle(),
@@ -284,6 +306,9 @@ export default function EventDetailsScreen() {
         | undefined) ?? 'under_50'
     )
     setAnswers((rsvpResult.data as EventRsvp | null)?.answers ?? {})
+    setArrivalTime((rsvpResult.data as EventRsvp | null)?.arrival_time ?? '')
+    setVitpTickets((rsvpResult.data as EventRsvp | null)?.vitp_tickets ?? null)
+    setUnforgettable((rsvpResult.data as EventRsvp | null)?.unforgettable ?? '')
     setPointsSpent((voteResult.data as { points_spent: number } | null)?.points_spent ?? 0)
   }, [eventId, isBusiness, session?.user.id])
 
@@ -351,6 +376,11 @@ export default function EventDetailsScreen() {
     }
 
     const submittedAnswers: Record<string, string> = {}
+    const peopleAnswer = answers.people?.trim()
+    if (!peopleAnswer || !peopleOptions.includes(peopleAnswer as (typeof peopleOptions)[number])) {
+      setNotice('Choose how many people are coming with you.', true)
+      return
+    }
     for (const question of event.organizer_questions) {
       const answer = answers[question.id]?.trim()
       if (!answer) {
@@ -364,20 +394,47 @@ export default function EventDetailsScreen() {
       submittedAnswers[question.id] = answer
     }
 
+    if (!budget) {
+      setNotice('Choose your expected spend.', true)
+      return
+    }
+    if (!arrivalTime) {
+      setNotice('Choose your expected arrival time.', true)
+      return
+    }
+    if (vitpTickets === null) {
+      setNotice('Choose whether you are interested in VIP tickets.', true)
+      return
+    }
+    if (!unforgettable.trim()) {
+      setNotice('Tell the organizer what would make the event unforgettable.', true)
+      return
+    }
+
     if (actionLock.current) return
     actionLock.current = true
     setBusy(true)
     setFeedback(null)
     setSuccessToast(null)
     try {
-      const { error } = await supabase.rpc('rsvp_to_event', {
+      const { error } = await supabase.rpc('rsvp_to_event_details', {
         p_event_id: event.id,
         p_budget: budget,
         p_answers: submittedAnswers,
+        p_people: peopleAnswer,
+        p_arrival_time: arrivalTime,
+        p_vitp_tickets: vitpTickets,
+        p_unforgettable: unforgettable.trim(),
       })
       if (error) throw error
 
-      setRsvp({ budget, answers: submittedAnswers })
+      setRsvp({
+        budget,
+        answers: { ...submittedAnswers, people: peopleAnswer },
+        arrival_time: arrivalTime,
+        vitp_tickets: vitpTickets,
+        unforgettable: unforgettable.trim(),
+      })
       setShowRsvpForm(false)
       setIsError(false)
       showSuccessToast('Your plans are saved. You can now invest points in this event.')
@@ -487,9 +544,9 @@ export default function EventDetailsScreen() {
   const handleClaimOrganization = async () => {
     if (!event || !session || !isBusiness) return
     if (actionLock.current) return
-    if (event.total_points < BUSINESS_VOTE_THRESHOLD) {
+    if (event.total_points < businessVoteThreshold) {
       setNotice(
-        `This event needs at least ${BUSINESS_VOTE_THRESHOLD} points before your organization can claim it.`,
+        `This event needs at least ${businessVoteThreshold} points before your organization can claim it.`,
         true
       )
       return
@@ -550,7 +607,7 @@ export default function EventDetailsScreen() {
     }
   }
 
-  const planFormContent = event ? (
+  const planFieldsContent = event ? (
     <>
       <Text style={styles.actionHint}>
         Set your expected spend and answer the organizer’s questions.
@@ -573,6 +630,74 @@ export default function EventDetailsScreen() {
         ))}
       </View>
 
+      <Text style={styles.fieldLabel}>EXPECTED ARRIVAL TIME</Text>
+      <View style={styles.budgetGrid}>
+        {arrivalTimeOptions.map((option) => (
+          <Pressable
+            key={option.value}
+            onPress={() => setArrivalTime(option.value)}
+            style={[
+              styles.budgetButton,
+              arrivalTime === option.value && styles.budgetSelected,
+            ]}>
+            <Text
+              style={[
+                styles.budgetText,
+                arrivalTime === option.value && styles.budgetTextSelected,
+              ]}>
+              {option.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <Text style={styles.fieldLabel}>INTERESTED IN VIP OR PREMIUM TICKETS?</Text>
+      <View style={styles.choiceRow}>
+        {[
+          { value: true, label: 'YES' },
+          { value: false, label: 'NO' },
+        ].map((option) => (
+          <Pressable
+            key={option.label}
+            onPress={() => setVitpTickets(option.value)}
+            style={[
+              styles.choiceButton,
+              vitpTickets === option.value && styles.choiceButtonSelected,
+            ]}>
+            <Text
+              style={[
+                styles.choiceButtonText,
+                vitpTickets === option.value && styles.choiceButtonTextSelected,
+              ]}>
+              {option.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <QuestionAnswerField
+        question={{
+          id: 'people',
+          prompt: 'How many people are you coming with?',
+          type: 'choice',
+          options: [...peopleOptions],
+        }}
+        value={answers.people ?? ''}
+        onChange={(answer) =>
+          setAnswers((current) => ({ ...current, people: answer }))
+        }
+      />
+
+      <Text style={styles.fieldLabel}>WHAT WOULD MAKE THIS EVENT UNFORGETTABLE FOR YOU?</Text>
+      <TextInput
+        value={unforgettable}
+        onChangeText={setUnforgettable}
+        placeholder="Your answer"
+        placeholderTextColor={AfterhoursTheme.textMuted}
+        maxLength={1000}
+        style={styles.answerInput}
+      />
+
       {event.organizer_questions.map((question) => (
         <QuestionAnswerField
           key={question.id}
@@ -583,6 +708,12 @@ export default function EventDetailsScreen() {
           }
         />
       ))}
+    </>
+  ) : null
+
+  const planFormContent = event ? (
+    <>
+      {planFieldsContent}
 
       <Pressable
         disabled={busy}
@@ -762,24 +893,26 @@ export default function EventDetailsScreen() {
                     ) : isBusiness ? (
                       <View style={styles.actionCard}>
                         <View style={styles.businessHeaderRow}>
-                          <Text style={styles.actionTitle}>BUSINESS ORGANIZER VIEW</Text>
+                          <Text style={[styles.actionTitle, styles.businessHeaderTitle]}>
+                            BUSINESS ORGANIZER VIEW
+                          </Text>
                           <View
                             style={[
                               styles.thresholdPill,
-                              event.total_points >= BUSINESS_VOTE_THRESHOLD
+                              event.total_points >= businessVoteThreshold
                                 ? styles.thresholdPillReady
                                 : styles.thresholdPillPending,
                             ]}>
                             <Text
                               style={[
                                 styles.thresholdPillText,
-                                event.total_points >= BUSINESS_VOTE_THRESHOLD
+                                event.total_points >= businessVoteThreshold
                                   ? styles.thresholdPillTextReady
                                   : styles.thresholdPillTextPending,
                               ]}>
-                              {event.total_points >= BUSINESS_VOTE_THRESHOLD
+                              {event.total_points >= businessVoteThreshold
                                 ? 'THRESHOLD MET'
-                                : `${event.total_points}/${BUSINESS_VOTE_THRESHOLD} PTS`}
+                                : `${event.total_points}/${businessVoteThreshold} PTS`}
                             </Text>
                           </View>
                         </View>
@@ -824,7 +957,7 @@ export default function EventDetailsScreen() {
                           <Text style={styles.actionHint}>
                             Already claimed by: {demandSummary.claimed_org_name}
                           </Text>
-                        ) : event.total_points >= BUSINESS_VOTE_THRESHOLD ? (
+                        ) : event.total_points >= businessVoteThreshold ? (
                           <Pressable
                             disabled={busy}
                             onPress={handleClaimOrganization}
@@ -838,7 +971,7 @@ export default function EventDetailsScreen() {
                         ) : (
                           <Text style={styles.actionHint}>
                             This event can be claimed once it reaches{' '}
-                            {BUSINESS_VOTE_THRESHOLD} points.
+                            {businessVoteThreshold} points.
                           </Text>
                         )}
                       </View>
@@ -858,12 +991,18 @@ export default function EventDetailsScreen() {
                           <View style={styles.actionCard} pointerEvents={busy ? 'none' : 'auto'}>
                             <Text style={styles.actionTitle}>ARE YOU GOING?</Text>
                             <Text style={styles.actionHint}>
-                              Share your plan with the organizer, then invest points to boost this event.
+                              Answer these questions, then say you’re going.
                             </Text>
+                            {planFieldsContent}
                             <Pressable
-                              onPress={() => setShowRsvpForm(true)}
+                              disabled={busy}
+                              onPress={handleRsvp}
                               style={styles.primaryButton}>
-                              <Text style={styles.primaryButtonText}>I’M GOING</Text>
+                              {busy ? (
+                                <ActivityIndicator color={AfterhoursTheme.textDark} />
+                              ) : (
+                                <Text style={styles.primaryButtonText}>I’M GOING</Text>
+                              )}
                             </Pressable>
                           </View>
                         ) : null}
@@ -887,8 +1026,11 @@ export default function EventDetailsScreen() {
                               accessibilityState={{ expanded: showRsvpForm }}
                               onPress={() => {
                                 if (showRsvpForm) {
-                                  setBudget(rsvp.budget as (typeof budgetOptions)[number]['value'])
+                                  setBudget(rsvp.budget as BudgetValue)
                                   setAnswers(rsvp.answers)
+                                  setArrivalTime(rsvp.arrival_time ?? '')
+                                  setVitpTickets(rsvp.vitp_tickets)
+                                  setUnforgettable(rsvp.unforgettable ?? '')
                                 }
                                 setShowRsvpForm((current) => !current)
                               }}
@@ -1267,18 +1409,23 @@ const styles = StyleSheet.create({
   budgetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   budgetButton: {
     width: '48%',
+    minHeight: 52,
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: AfterhoursTheme.border,
     borderRadius: 9,
-    paddingVertical: 9,
+    paddingHorizontal: 8,
+    paddingVertical: 12,
   },
   budgetSelected: { borderColor: AfterhoursTheme.lime, backgroundColor: 'rgba(212, 255, 0, 0.08)' },
-  budgetText: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '700' },
+  budgetText: { color: AfterhoursTheme.textSecondary, fontSize: 12, fontWeight: '700' },
   budgetTextSelected: { color: AfterhoursTheme.lime },
   questionAnswer: { gap: 7, marginTop: 2 },
   answerOptions: { gap: 7 },
   answerOption: {
+    minHeight: 46,
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: AfterhoursTheme.border,
     borderRadius: 9,
@@ -1286,10 +1433,27 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   answerOptionSelected: { borderColor: AfterhoursTheme.lime, backgroundColor: 'rgba(212, 255, 0, 0.08)' },
-  answerOptionText: { color: AfterhoursTheme.textSecondary, fontSize: 12 },
+  answerOptionText: { color: AfterhoursTheme.textSecondary, fontSize: 13 },
   answerOptionTextSelected: { color: AfterhoursTheme.lime, fontWeight: '800' },
+  choiceRow: { flexDirection: 'row', gap: 7 },
+  choiceButton: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    borderRadius: 9,
+    paddingVertical: 9,
+  },
+  choiceButtonSelected: {
+    borderColor: AfterhoursTheme.lime,
+    backgroundColor: 'rgba(212, 255, 0, 0.08)',
+  },
+  choiceButtonText: { color: AfterhoursTheme.textSecondary, fontSize: 12, fontWeight: '700' },
+  choiceButtonTextSelected: { color: AfterhoursTheme.lime },
   answerInput: {
-    minHeight: 44,
+    minHeight: 52,
     color: AfterhoursTheme.textPrimary,
     backgroundColor: '#141414',
     borderWidth: 1,
@@ -1381,7 +1545,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  businessHeaderTitle: { flex: 1, minWidth: 0 },
   thresholdPill: {
+    flexShrink: 0,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
