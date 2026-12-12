@@ -1,6 +1,10 @@
 import type { Session } from '@supabase/supabase-js'
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
+import {
+  DEFAULT_BUSINESS_VOTE_THRESHOLD,
+  isValidBusinessVoteThreshold,
+} from '@/lib/events'
 import { supabase } from '@/lib/supabase'
 
 export type AccountType = 'user' | 'business'
@@ -30,6 +34,7 @@ type AuthContextValue = {
   isBusiness: boolean
   organizationName: string | null
   activityCities: string[]
+  businessVoteThreshold: number
   isLoading: boolean
   error: string | null
   refreshProfile: () => Promise<void>
@@ -62,10 +67,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const userId = activeSession?.user.id
     if (!userId) return
 
-    const [{ data: userData }] = await Promise.all([
+    const [{ data: userData, error: userError }] = await Promise.all([
       supabase.auth.getUser(),
       loadProfile(userId),
     ])
+    if (userError) throw userError
     if (userData?.user) {
       setSession((current) =>
         current
@@ -100,6 +106,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         await loadProfile(nextUserId)
       } catch (profileError) {
+        if (currentUserId.current === nextUserId) currentUserId.current = null
         if (active) {
           setError(
             profileError instanceof Error ? profileError.message : 'Unable to load your profile.'
@@ -142,6 +149,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         account_type?: unknown
         organization_name?: unknown
         activity_cities?: unknown
+        business_vote_threshold?: unknown
       }
     | undefined
 
@@ -169,6 +177,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       )
     : []
   const activityCities = profileCities.length > 0 ? profileCities : metadataCities
+  const businessVoteThreshold = isValidBusinessVoteThreshold(metadata?.business_vote_threshold)
+    ? metadata.business_vote_threshold
+    : DEFAULT_BUSINESS_VOTE_THRESHOLD
 
   const value: AuthContextValue = {
     session,
@@ -177,6 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isBusiness: accountType === 'business',
     organizationName,
     activityCities,
+    businessVoteThreshold,
     isLoading,
     error,
     refreshProfile,

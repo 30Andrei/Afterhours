@@ -37,11 +37,24 @@ export type MapCoordinate = {
 const eventColumns = "*";
 
 export const EVENT_SEARCH_RADIUS_KM = 100
-export const BUSINESS_VOTE_THRESHOLD = 10
+export const BUSINESS_VOTE_THRESHOLD_MIN = 50
+export const BUSINESS_VOTE_THRESHOLD_MAX = 500
+export const BUSINESS_VOTE_THRESHOLD_STEP = 10
+export const DEFAULT_BUSINESS_VOTE_THRESHOLD = BUSINESS_VOTE_THRESHOLD_MIN
 export const HYPED_POINTS_THRESHOLD = 100
 
 const EVENT_PAGE_SIZE = 500
 const EARTH_RADIUS_KM = 6371.0088
+
+export function isValidBusinessVoteThreshold(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= BUSINESS_VOTE_THRESHOLD_MIN &&
+    value <= BUSINESS_VOTE_THRESHOLD_MAX &&
+    (value - BUSINESS_VOTE_THRESHOLD_MIN) % BUSINESS_VOTE_THRESHOLD_STEP === 0
+  )
+}
 
 function getBoundingBox(center: MapCoordinate, radiusKm: number) {
   const angularRadius = radiusKm / EARTH_RADIUS_KM

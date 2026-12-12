@@ -59,7 +59,7 @@ export function extractUniqueCities(locations: BusinessLocationItem[]): string[]
 export interface CountyCityPickerProps {
   county: string
   city: string
-  onChangeCounty: (countyName: string) => void
+  onChangeCounty: (countyName: string, cityName: string) => void
   onChangeCity: (cityName: string) => void
   countyLabel?: string
   cityLabel?: string
@@ -134,12 +134,13 @@ export function CountyCityPicker({
   const handleSelectOption = (optionValue: string) => {
     if (openMenu === 'county') {
       const nextCounty = findCountyByName(optionValue)
-      onChangeCounty(optionValue)
-      if (nextCounty && nextCounty.cities.length === 1) {
-        onChangeCity(nextCounty.cities[0])
-      } else if (!nextCounty?.cities.includes(city)) {
-        onChangeCity('')
-      }
+      const nextCity =
+        nextCounty?.cities.length === 1
+          ? nextCounty.cities[0]
+          : nextCounty?.cities.includes(city)
+            ? city
+            : ''
+      onChangeCounty(optionValue, nextCity)
     } else if (openMenu === 'city') {
       onChangeCity(optionValue)
     }
@@ -612,7 +613,7 @@ export function BusinessLocationsPicker({
           <CountyCityPicker
             county={item.county}
             city={item.city}
-            onChangeCounty={(county) => handleUpdate(item.id, { county })}
+            onChangeCounty={(county, city) => handleUpdate(item.id, { county, city })}
             onChangeCity={(city) => handleUpdate(item.id, { city })}
           />
         </View>
