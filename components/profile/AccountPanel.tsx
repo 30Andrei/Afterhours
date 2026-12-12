@@ -19,6 +19,7 @@ import {
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { EventListCard } from '@/components/events/EventListCard'
 import { FollowStats } from '@/components/social/FollowControls'
+import { useImageViewer } from '@/components/ImageViewer'
 import { fetchFollowStats, type FollowStats as FollowStatsData } from '@/lib/follows'
 import { AfterhoursTheme } from '@/constants/Colors'
 import {
@@ -28,6 +29,7 @@ import {
   type BusinessLocationItem,
 } from '@/components/profile/CountyCityPicker'
 import { DateOfBirthField } from '@/components/profile/DateOfBirthField'
+import { ProfileRankCard } from '@/components/profile/ProfileRankCard'
 import { synchronizeBusinessProfile } from '@/lib/business-profile'
 import { type EventSummary } from '@/lib/events'
 import { useAuth, type Profile } from '@/lib/auth-context'
@@ -143,6 +145,7 @@ export function AccountPanel({
   )
   const [organizedEvents, setOrganizedEvents] = useState<EventSummary[]>([])
   const [votedEvents, setVotedEvents] = useState<ProfileVotedEvent[]>([])
+  const [totalPointsSpent, setTotalPointsSpent] = useState(0)
   const [claimedBusinessEvents, setClaimedBusinessEvents] = useState<EventSummary[]>([])
   const [availableBusinessEvents, setAvailableBusinessEvents] = useState<EventSummary[]>([])
   const [profileEventsLoading, setProfileEventsLoading] = useState(false)
@@ -156,6 +159,7 @@ export function AccountPanel({
   const [refreshing, setRefreshing] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [followStats, setFollowStats] = useState<FollowStatsData | null>(null)
+  const openImage = useImageViewer()
 
   const loadFollowStats = useCallback(async () => {
     try {
@@ -291,11 +295,15 @@ export function AccountPanel({
     setProfileEventsLoading(true)
     setProfileEventsError(null)
     try {
-      const { organizedEvents: nextOrganizedEvents, votedEvents: nextVotedEvents } =
-        await fetchProfileEvents(profile.id)
+      const {
+        organizedEvents: nextOrganizedEvents,
+        votedEvents: nextVotedEvents,
+        totalPointsSpent: nextTotalPointsSpent,
+      } = await fetchProfileEvents(profile.id)
       if (requestId !== profileEventsRequestId.current) return
       setOrganizedEvents(nextOrganizedEvents)
       setVotedEvents(nextVotedEvents)
+      setTotalPointsSpent(nextTotalPointsSpent)
     } catch (caught) {
       if (requestId !== profileEventsRequestId.current) return
       console.error('[AccountPanel] Could not load profile events:', caught)
@@ -844,7 +852,12 @@ export function AccountPanel({
                 </View>
               </Pressable>
             ) : avatarUrl ? (
-              <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+              <Pressable
+                accessibilityRole="imagebutton"
+                accessibilityLabel="View your profile photo"
+                onPress={() => openImage({ uri: avatarUrl, title: `@${profile.username}` })}>
+                <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+              </Pressable>
             ) : (
               <View style={styles.avatarPlaceholder}>
                 <Feather name="user" size={29} color={AfterhoursTheme.lime} />
@@ -983,6 +996,12 @@ export function AccountPanel({
                   Claim every day to keep your streak. It resets at midnight Romania time.
                 </Text>
               </View> */}
+            </View>
+          ) : null}
+
+          {!isEditing && !isBusiness ? (
+            <View style={styles.profileRankCardWrap}>
+              <ProfileRankCard pointsSpent={totalPointsSpent} />
             </View>
           ) : null}
 
@@ -1577,6 +1596,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pointsActions: { flexDirection: 'row', gap: 9, marginTop: 11 },
+  profileRankCardWrap: { marginBottom: 13 },
   dailyStreakCard: {
     gap: 6,
     marginTop: 12,
