@@ -199,7 +199,7 @@ export default function ExploreTabScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={searchVisible ? 'Close event search' : 'Search events'}
-                  onPress={() => setSearchVisible((current) => !current)}
+                  onPress={() => router.push("/search")}
                   style={({ pressed }) => [
                     styles.filtersButton,
                     searchVisible && styles.filtersButtonActive,
