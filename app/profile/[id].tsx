@@ -435,7 +435,7 @@ export default function UserProfileScreen() {
 
               return (
                 <View style={styles.votedEventRow}>
-                  <EventListCard event={item.event} onPress={handleOpenEvent} text={profile.username + " backed with " + item.event.points_spent.toLocaleString('en-US') + " pts"}/>
+                  <EventListCard event={item.event} onPress={handleOpenEvent} text={(viewerId !== null && viewerId === profileId ? "You" : profile.username) + " backed with " + item.event.points_spent.toLocaleString('en-US') + " pts"}/>
                 </View>
               )
             }}
