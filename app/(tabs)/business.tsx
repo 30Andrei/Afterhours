@@ -30,6 +30,7 @@ import {
 } from '@/lib/events'
 import { haptics } from '@/lib/haptics'
 import { supabase } from '@/lib/supabase'
+import { LogoHeader } from "@/components/LogoHeader";
 
 type ThresholdFilter = 'eligible' | 'all'
 
@@ -179,6 +180,9 @@ export default function BusinessDashboardScreen() {
       <GraffitiBackground>
         <StatusBar style="light" />
         <SafeAreaView style={styles.safeArea} edges={['top']}>
+          <View style={{marginHorizontal: 20, paddingVertical: 12}}>
+            <LogoHeader/>
+          </View>
           <View style={styles.centerState}>
             <View style={[styles.lockCircle, { backgroundColor: declined ? '#FF8888' : '#FFC94D' }]}>
               <Feather name={declined ? 'x' : 'clock'} size={24} color={AfterhoursTheme.textDark} />
@@ -205,6 +209,9 @@ export default function BusinessDashboardScreen() {
       <GraffitiBackground>
         <StatusBar style="light" />
         <SafeAreaView style={styles.safeArea} edges={['top']}>
+          <View style={{marginHorizontal: 20, paddingVertical: 12}}>
+            <LogoHeader/>
+          </View>
           <View style={styles.centerState}>
             <View style={styles.lockCircle}>
               <Feather name="briefcase" size={24} color={AfterhoursTheme.textDark} />
@@ -231,6 +238,9 @@ export default function BusinessDashboardScreen() {
     <GraffitiBackground>
       <StatusBar style="light" />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <View style={{marginHorizontal: 20, paddingVertical: 12}}>
+          <LogoHeader/>
+        </View>
         <View style={styles.phoneColumn}>
           <FlatList
             data={displayedEvents}
@@ -246,13 +256,6 @@ export default function BusinessDashboardScreen() {
               <View style={styles.headerSection}>
                 <View style={styles.headerTopRow}>
                   <View style={styles.titleBlock}>
-                    <View style={styles.eyebrowRow}>
-                      <Feather name="briefcase" size={12} color={AfterhoursTheme.lime} />
-                      <Text style={styles.eyebrow}>
-                        BUSINESS DASHBOARD •{' '}
-                        {(organizationName ?? profile?.username ?? '').toUpperCase()}
-                      </Text>
-                    </View>
                     <Text style={styles.title}>TOP EVENTS</Text>
                     <Text style={styles.subtitle}>
                       Demand from your activity cities · Organizing threshold:{' '}
