@@ -538,6 +538,13 @@ export default function EventDetailsScreen() {
       if (wasGoing) {
         showSuccessToast('Your plans are updated.')
       } else {
+        void supabase
+          .rpc('notify_businesses_on_event_threshold', { p_event_id: event.id })
+          .then(({ error: notifyError }) => {
+            if (notifyError) {
+              console.warn('[EventDetails] Business threshold notification check:', notifyError.message)
+            }
+          })
         goingEntrance.setValue(0)
         Animated.spring(goingEntrance, {
           toValue: 1,
