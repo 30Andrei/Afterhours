@@ -17,11 +17,32 @@ export function AppIntro({ onReady }: { onReady?: () => void }) {
   const logoOpacity = useRef(new Animated.Value(1)).current
   const backdropOpacity = useRef(new Animated.Value(1)).current
   const started = useRef(false)
+  const laidOut = useRef(false)
+  const imageLoaded = useRef(false)
+
+  // The animation (and hiding the native splash) waits for both layout and the logo bitmap.
+  // On a slow connection (dev server, web) the image can arrive late; starting earlier made the
+  // logo pop in halfway through the zoom.
+  const tryStart = () => {
+    if (laidOut.current && imageLoaded.current) start()
+  }
 
   const start = () => {
     if (started.current) return
     started.current = true
     onReady?.()
+
+    if (!imageLoaded.current) {
+      // Fallback: the logo never loaded in time. Skip it rather than let it appear mid-animation.
+      logoOpacity.setValue(0)
+      Animated.timing(backdropOpacity, {
+        toValue: 0,
+        duration: 500,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }).start(() => setDone(true))
+      return
+    }
 
     Animated.sequence([
       // Brief hold so the hand-off from the native splash is invisible.
@@ -51,9 +72,9 @@ export function AppIntro({ onReady }: { onReady?: () => void }) {
     ]).start(() => setDone(true))
   }
 
-  // Safety net: never leave the overlay up if layout never fires.
+  // Safety net: never leave the overlay (or the native splash) up if the logo never loads.
   useEffect(() => {
-    const timer = setTimeout(start, 1200)
+    const timer = setTimeout(start, 6000)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -61,11 +82,20 @@ export function AppIntro({ onReady }: { onReady?: () => void }) {
   if (done) return null
 
   return (
-    <View style={styles.root} pointerEvents="none" onLayout={start}>
+    <View style={styles.root} pointerEvents="none" onLayout={() => {
+        laidOut.current = true
+        tryStart()
+      }}>
       <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]} />
       <Animated.Image
         source={require('@/assets/images/logo.png')}
         resizeMode="contain"
+        fadeDuration={0}
+        onLoad={() => {
+          imageLoaded.current = true
+          tryStart()
+        }}
+        onError={() => start()}
         style={[
           styles.logo,
           { opacity: logoOpacity, transform: [{ scale: logoScale }] },
