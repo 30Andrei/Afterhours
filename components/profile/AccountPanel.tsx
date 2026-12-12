@@ -976,7 +976,7 @@ export function AccountPanel({
                   <Text style={styles.businessCardEyebrow}>BUSINESS ORGANIZER</Text>
                   <Text style={styles.businessCardTitle}>
                     {contextCities.length}{' '}
-                    {contextCities.length === 1 ? 'ORAȘ ACTIV' : 'ORAȘE ACTIVE'}
+                    {contextCities.length === 1 ? 'ACTIVE CITY' : 'ACTIVE CITIES'}
                   </Text>
                 </View>
                 <View style={styles.pointsIcon}>

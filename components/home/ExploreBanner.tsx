@@ -1,10 +1,11 @@
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { AfterhoursTheme } from '@/constants/Colors';
 import { ButonPrimary } from '../ButonPrimary';
+import { useAuth } from '@/lib/auth-context';
 
 interface ExploreBannerProps {
   onExplorePress: () => void;
@@ -15,6 +16,14 @@ interface ExploreBannerProps {
  * Tall photo card, text anchored to the bottom over a dark fade, one lime action.
  */
 export function ExploreBanner({ onExplorePress }: ExploreBannerProps) {
+  // 1. Apelăm useAuth() ÎN INTERIORUL componentei
+  const { isBusiness } = useAuth();
+
+  // 2. Returnăm null (nu "") dacă este cont de tip business
+  if (isBusiness) {
+    return null;
+  }
+
   return (
     <View style={styles.section}>
       <View
@@ -151,4 +160,4 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.8,
   },
-});
+}); 
