@@ -33,6 +33,7 @@ import {
   type EventRecord,
 } from '@/lib/events'
 import { supabase } from '@/lib/supabase'
+import { LogoHeader } from '@/components/LogoHeader'
 
 const budgetOptions = [
   { value: 'under_50', label: 'Under 50 RON' },
@@ -615,6 +616,9 @@ export default function EventDetailsScreen() {
             refreshControl={
               <AfterhoursRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
             }>
+            <View style={{marginHorizontal: 20, paddingVertical: 12}}>
+              <LogoHeader/>
+            </View>
             <View style={styles.phoneColumn}>
               <View style={styles.topBar}>
                 <Pressable onPress={handleBack} style={styles.backButton}>

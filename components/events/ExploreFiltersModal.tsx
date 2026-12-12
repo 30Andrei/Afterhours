@@ -1,5 +1,6 @@
 import { Feather } from '@expo/vector-icons'
 import React, { useEffect, useState } from 'react'
+import { useRouter } from 'expo-router'
 import {
   KeyboardAvoidingView,
   Modal,
@@ -19,6 +20,7 @@ import { ButonSecondary } from '../ButonSecondary'
 import { ButonPrimary } from '../ButonPrimary'
 
 import { supabase } from '@/lib/supabase'
+import { router } from 'expo-router'
 
 export type MusicGenre = {
   id: number
