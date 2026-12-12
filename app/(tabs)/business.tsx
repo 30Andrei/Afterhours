@@ -765,9 +765,7 @@ function BusinessEventRankCard({
       </View>
 
       <View style={styles.eventFooter}>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
-        </View>
+        <View style={{marginBottom: 4}}/>
         <View style={styles.pointsSummaryRow}>
           <Text style={styles.pointsCount}>{participantCount} PARTICIPANTS</Text>
           <View style={styles.openDetailsHint}>

@@ -279,7 +279,7 @@ export function HostedEventsSection({ refreshKey }: { refreshKey: number }) {
 }
 
 const styles = StyleSheet.create({
-  section: { marginTop: 18, gap: 10 },
+  section: { marginTop: 18, marginBottom: 18, gap: 10 },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   heading: { color: AfterhoursTheme.textPrimary, fontSize: 15, fontWeight: '900', letterSpacing: 0.8 },
   headingCount: {

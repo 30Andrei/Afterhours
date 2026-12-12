@@ -20,7 +20,7 @@ const BUSINESS_TAB_ORDER = ['index', 'explore', 'business', 'profile'] as const;
  *   Home | Explore | Dashboard | Profile
  */
 export default function TabLayout() {
-  const { isBusiness } = useAuth();
+  const { isBusiness, session } = useAuth();
   const tabOrder = isBusiness ? BUSINESS_TAB_ORDER : USER_TAB_ORDER;
 
   return (
@@ -128,7 +128,8 @@ export default function TabLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Profile',
+          // Not signed in: the tab leads to sign in / sign up.
+          title: session ? 'Profile' : 'Guest',
           tabBarIcon: ({ color, focused }) => (
             <ProfileTabIcon
               focused={focused}

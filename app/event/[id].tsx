@@ -1018,13 +1018,20 @@ export default function EventDetailsScreen() {
 
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`View ${creator ? `@${creator.username}` : 'organizer'} profile`}
-                      disabled={!creator}
+                      accessibilityLabel={
+                        !session
+                          ? 'Sign in to see organizer'
+                          : `View ${creator ? `@${creator.username}` : 'organizer'} profile`
+                      }
+                      disabled={!!session && !creator}
                       onPress={() =>
-                        router.push({
-                          pathname: '/profile/[id]',
-                          params: { id: event.creator_id },
-                        })
+                        // Guests can't see who organized the event: send them to sign in instead.
+                        !session
+                          ? handleSignIn()
+                          : router.push({
+                              pathname: '/profile/[id]',
+                              params: { id: event.creator_id },
+                            })
                       }
                       style={({ pressed }) => [
                         styles.organizerCard,
@@ -1039,7 +1046,11 @@ export default function EventDetailsScreen() {
                       )}
                       <View style={styles.organizerDetails}>
                         <Text style={styles.organizerLabel}>EVENT PROPOSED BY</Text>
-                        {creatorLoading ? (
+                        {!session ? (
+                          <Text style={styles.organizerUnavailable} numberOfLines={2}>
+                            Sign in to see organizer
+                          </Text>
+                        ) : creatorLoading ? (
                           <ActivityIndicator
                             size="small"
                             color={AfterhoursTheme.lime}
@@ -1055,10 +1066,14 @@ export default function EventDetailsScreen() {
                           </Text>
                         )}
                       </View>
-                      <View style={styles.organizerBadge}>
-                        <Feather name="check" size={12} color={AfterhoursTheme.textDark} />
-                        <Text style={styles.organizerBadgeText}>ORGANIZER</Text>
-                      </View>
+                      {session ? (
+                        <View style={styles.organizerBadge}>
+                          <Feather name="check" size={12} color={AfterhoursTheme.textDark} />
+                          <Text style={styles.organizerBadgeText}>ORGANIZER</Text>
+                        </View>
+                      ) : (
+                        <Feather name="chevron-right" size={16} color={AfterhoursTheme.textSecondary} />
+                      )}
                     </Pressable>
 
                     <Pressable onPress={handleOpenMap} style={styles.mapLink}>
