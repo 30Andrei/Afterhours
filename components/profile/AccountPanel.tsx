@@ -851,18 +851,20 @@ export function AccountPanel({
               </View>
             )}
             <View style={styles.identityText}>
-              <View style={styles.roleBadgeRow}>
-                <View style={[styles.roleBadge, isBusiness && styles.roleBadgeBusiness]}>
-                  <Feather
-                    name={isBusiness ? 'briefcase' : 'user'}
-                    size={11}
-                    color={isBusiness ? AfterhoursTheme.textDark : AfterhoursTheme.lime}
-                  />
-                  <Text style={[styles.roleBadgeText, isBusiness && styles.roleBadgeTextBusiness]}>
-                    {isBusiness ? 'BUSINESS ACCOUNT' : 'USER ACCOUNT'}
-                  </Text>
-                </View>
-              </View>
+              {isBusiness ? 
+                <View style={styles.roleBadgeRow}>
+                  <View style={[styles.roleBadge, isBusiness && styles.roleBadgeBusiness]}>
+                    <Feather
+                      name="briefcase"
+                      size={11}
+                      color={AfterhoursTheme.textDark}
+                    />
+                    <Text style={[styles.roleBadgeText, isBusiness && styles.roleBadgeTextBusiness]}>
+                      BUSINESS ACCOUNT
+                    </Text>
+                  </View>
+                </View> : ""
+              }
               
               <Text style={styles.username}>
                 {isBusiness && contextOrgName ? contextOrgName : `@${profile.username}`}
