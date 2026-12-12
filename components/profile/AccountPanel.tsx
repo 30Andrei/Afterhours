@@ -1062,7 +1062,7 @@ export function AccountPanel({
               onPress={() => router.push('/profile/edit' as never)}
               accessibilityRole="button"
               style={styles.editProfileButton}>
-              <Feather name="edit-3" size={16} color={AfterhoursTheme.textDark} />
+              <Feather name="edit-3" size={16} color="white" />
               <Text style={styles.editProfileButtonText}>EDIT PROFILE</Text>
             </Pressable>
           )}
@@ -1597,11 +1597,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     borderRadius: 11,
-    backgroundColor: AfterhoursTheme.lime,
+    backgroundColor: "black",
+    borderColor: AfterhoursTheme.lime,
+    borderWidth: 0.5,
     marginTop: 2,
   },
   editProfileButtonText: {
-    color: AfterhoursTheme.textDark,
+    color: "white",
     fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0.9,
