@@ -59,6 +59,7 @@ export function EventCreatePanel() {
   const [successToast, setSuccessToast] = useState<{ id: number; message: string } | null>(null)
   const successToastId = useRef(0)
   const submitLock = useRef(false)
+  const [showAllGenres, setShowAllGenres] = useState(false);
 
   const loadGenres = useCallback(async () => {
     setGenresLoading(true)
@@ -417,14 +418,29 @@ export function EventCreatePanel() {
               </View>
             ) : (
               <View style={styles.genreGrid}>
-                {genres.map((genre) => {
+                {showAllGenres ? genres.map((genre) => {
                   const selected = selectedGenreId === genre.id
                   return (
                     <Pressable
                       accessibilityRole="radio"
                       accessibilityState={{ selected }}
                       key={genre.id}
-                      onPress={() => setSelectedGenreId(genre.id)}
+                      onPress={() => {setSelectedGenreId(genre.id); haptics.light()}}
+                      style={[styles.genreChip, selected && styles.genreChipSelected]}>
+                      <Text
+                        style={[styles.genreChipText, selected && styles.genreChipTextSelected]}>
+                        {genre.genre.toUpperCase()}
+                      </Text>
+                    </Pressable>
+                  )
+                }) : genres.slice(0, 7).map((genre) => {
+                  const selected = selectedGenreId === genre.id
+                  return (
+                    <Pressable
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                      key={genre.id}
+                      onPress={() => {setSelectedGenreId(genre.id); haptics.light()}}
                       style={[styles.genreChip, selected && styles.genreChipSelected]}>
                       <Text
                         style={[styles.genreChipText, selected && styles.genreChipTextSelected]}>
@@ -433,6 +449,8 @@ export function EventCreatePanel() {
                     </Pressable>
                   )
                 })}
+
+                <Text style={{color: AfterhoursTheme.textSecondary, textDecorationLine: "underline", paddingTop: 10}} onPress={() => setShowAllGenres(!showAllGenres)}>{!showAllGenres ? "show more" : "show less"}</Text>
               </View>
             )}
           </View>
