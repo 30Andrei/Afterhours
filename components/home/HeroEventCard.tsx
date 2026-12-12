@@ -5,6 +5,7 @@ import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native
 
 import { AfterhoursTheme } from '@/constants/Colors';
 import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
+import { FriendsGoingBadge } from '@/components/social/FriendsGoing';
 import { CARD_MEDIA_HEIGHT } from './heroCarouselLayout';
 import { ButonPrimary } from '../ButonPrimary';
 
@@ -93,6 +94,13 @@ export function HeroEventCard({
               <Text style={styles.hypedPillText}>HYPED</Text>
             </View>
           ) : null}
+
+          <FriendsGoingBadge
+            eventId={event.id}
+            eventName={event.artist_name}
+            variant="pill"
+            style={styles.friendsPill}
+          />
         </View>
 
         {/* Bottom info & primary JOIN action */}
@@ -188,6 +196,11 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 5,
+  },
+  friendsPill: {
+    position: 'absolute',
+    left: 12,
+    bottom: 14,
   },
   pointsPill: {
     position: 'absolute',

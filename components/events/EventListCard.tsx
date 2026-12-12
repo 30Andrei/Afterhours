@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons'
 import React from 'react'
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
 
+import { FriendsGoingBadge } from '@/components/social/FriendsGoing'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
 
@@ -51,6 +52,7 @@ export function EventListCard({
             {formatEventDate(event.event_at)}
           </Text>
         </View>
+        <FriendsGoingBadge eventId={event.id} eventName={event.artist_name} />
         <View style={styles.pointsRow}>
           <Feather name="star" size={13} color={AfterhoursTheme.lime} />
           <Text style={styles.points}>{event.total_points} POINTS</Text>
