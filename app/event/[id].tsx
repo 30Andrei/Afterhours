@@ -1060,9 +1060,6 @@ export default function EventDetailsScreen() {
                         {!rsvp ? (
                           <View style={styles.actionCard} pointerEvents={busy ? 'none' : 'auto'}>
                             <View style={styles.joinHeader}>
-                              <View style={styles.joinIcon}>
-                                <Feather name="moon" size={18} color={AfterhoursTheme.lime} />
-                              </View>
                               <View style={styles.joinHeaderText}>
                                 <Text style={styles.joinTitle}>ARE YOU GOING?</Text>
                                 <Text style={styles.actionHint}>
@@ -1508,16 +1505,6 @@ const styles = StyleSheet.create({
   },
   toastWrap: { marginTop: 14 },
   joinHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
-  joinIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(212, 255, 0, 0.35)',
-    backgroundColor: 'rgba(212, 255, 0, 0.08)',
-  },
   joinHeaderText: { flex: 1, gap: 3 },
   joinTitle: { color: AfterhoursTheme.textPrimary, fontSize: 20, fontWeight: '900', letterSpacing: 0.2 },
   bigCta: {
