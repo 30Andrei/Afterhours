@@ -20,6 +20,7 @@ export type BusinessProfileEvents = {
 export async function fetchProfileEvents(userId: string): Promise<{
   organizedEvents: EventSummary[]
   votedEvents: ProfileVotedEvent[]
+  totalPointsSpent: number
 }> {
   const [organizedEvents, votesResult] = await Promise.all([
     fetchEventsByCreatorId(userId),
@@ -28,6 +29,7 @@ export async function fetchProfileEvents(userId: string): Promise<{
   if (votesResult.error) throw votesResult.error
 
   const voteRows = votesResult.data ?? []
+  const totalPointsSpent = voteRows.reduce((total, vote) => total + vote.points_spent, 0)
   const votedEventSummaries = await fetchEventSummariesByIds(
     voteRows.map((vote) => vote.event_id)
   )
@@ -40,7 +42,7 @@ export async function fetchProfileEvents(userId: string): Promise<{
     return { ...event, points_spent: pointsSpent }
   })
 
-  return { organizedEvents, votedEvents }
+  return { organizedEvents, votedEvents, totalPointsSpent }
 }
 
 export async function fetchBusinessProfileEvents(

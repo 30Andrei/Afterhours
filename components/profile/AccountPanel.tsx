@@ -29,6 +29,7 @@ import {
   type BusinessLocationItem,
 } from '@/components/profile/CountyCityPicker'
 import { DateOfBirthField } from '@/components/profile/DateOfBirthField'
+import { ProfileRankCard } from '@/components/profile/ProfileRankCard'
 import { synchronizeBusinessProfile } from '@/lib/business-profile'
 import { type EventSummary } from '@/lib/events'
 import { useAuth, type Profile } from '@/lib/auth-context'
@@ -144,6 +145,7 @@ export function AccountPanel({
   )
   const [organizedEvents, setOrganizedEvents] = useState<EventSummary[]>([])
   const [votedEvents, setVotedEvents] = useState<ProfileVotedEvent[]>([])
+  const [totalPointsSpent, setTotalPointsSpent] = useState(0)
   const [claimedBusinessEvents, setClaimedBusinessEvents] = useState<EventSummary[]>([])
   const [availableBusinessEvents, setAvailableBusinessEvents] = useState<EventSummary[]>([])
   const [profileEventsLoading, setProfileEventsLoading] = useState(false)
@@ -293,11 +295,15 @@ export function AccountPanel({
     setProfileEventsLoading(true)
     setProfileEventsError(null)
     try {
-      const { organizedEvents: nextOrganizedEvents, votedEvents: nextVotedEvents } =
-        await fetchProfileEvents(profile.id)
+      const {
+        organizedEvents: nextOrganizedEvents,
+        votedEvents: nextVotedEvents,
+        totalPointsSpent: nextTotalPointsSpent,
+      } = await fetchProfileEvents(profile.id)
       if (requestId !== profileEventsRequestId.current) return
       setOrganizedEvents(nextOrganizedEvents)
       setVotedEvents(nextVotedEvents)
+      setTotalPointsSpent(nextTotalPointsSpent)
     } catch (caught) {
       if (requestId !== profileEventsRequestId.current) return
       console.error('[AccountPanel] Could not load profile events:', caught)
@@ -991,6 +997,12 @@ export function AccountPanel({
             </View>
           ) : null}
 
+          {!isEditing && !isBusiness ? (
+            <View style={styles.profileRankCardWrap}>
+              <ProfileRankCard pointsSpent={totalPointsSpent} />
+            </View>
+          ) : null}
+
           {isEditing ? (
             <View style={styles.editCard}>
               <View style={styles.sectionHeading}>
@@ -1582,6 +1594,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pointsActions: { flexDirection: 'row', gap: 9, marginTop: 11 },
+  profileRankCardWrap: { marginBottom: 13 },
   dailyStreakCard: {
     gap: 6,
     marginTop: 12,
