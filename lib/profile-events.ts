@@ -1,5 +1,4 @@
 import {
-  BUSINESS_VOTE_THRESHOLD_MIN,
   fetchEventSummariesByIds,
   fetchEventsByCreatorId,
   fetchUpcomingEvents,
@@ -45,6 +44,23 @@ export async function fetchProfileEvents(userId: string): Promise<{
   return { organizedEvents, votedEvents, totalPointsSpent }
 }
 
+/**
+ * Events a business account has claimed (hosts), for its public profile.
+ * Upcoming events first (soonest first), then past events (most recent first).
+ */
+export async function fetchBusinessClaimedEvents(businessId: string): Promise<EventSummary[]> {
+  const { data, error } = await supabase.rpc('get_business_claimed_event_ids', {
+    p_business_id: businessId,
+  })
+  if (error) throw error
+  const ids = ((data ?? []) as { event_id: string }[]).map((row) => row.event_id)
+  const events = await fetchEventSummariesByIds(ids)
+  const now = Date.now()
+  const upcoming = events.filter((event) => Date.parse(event.event_at) >= now)
+  const past = events.filter((event) => Date.parse(event.event_at) < now).reverse()
+  return [...upcoming, ...past]
+}
+
 export async function fetchBusinessProfileEvents(
   activityCities: string[],
   businessVoteThreshold: number
@@ -54,15 +70,14 @@ export async function fetchBusinessProfileEvents(
   }
 
   const upcomingEvents = await fetchUpcomingEvents()
-  const relevantEvents = upcomingEvents.filter(
-    (event) =>
-      event.total_points >= BUSINESS_VOTE_THRESHOLD_MIN &&
-      eventMatchesSelectedCities(event, activityCities)
+  const relevantEvents = upcomingEvents.filter((event) =>
+    eventMatchesSelectedCities(event, activityCities)
   )
   const eventsWithClaimStatus: Array<{
     event: EventSummary
     claimedByMe: boolean
     claimedByOrganization: boolean
+    participantCount: number
   }> = []
   const batchSize = 8
 
@@ -83,10 +98,13 @@ export async function fetchBusinessProfileEvents(
         }
 
         const claimedOrgName = data.claimed_org_name
+        const participantCount =
+          typeof data.total_rsvps === 'number' ? data.total_rsvps : 0
         return {
           event,
           claimedByMe: data.claimed_by_me === true,
           claimedByOrganization: typeof claimedOrgName === 'string' && claimedOrgName.length > 0,
+          participantCount,
         }
       })
     )
@@ -99,10 +117,10 @@ export async function fetchBusinessProfileEvents(
       .map(({ event }) => event),
     availableEvents: eventsWithClaimStatus
       .filter(
-        ({ event, claimedByMe, claimedByOrganization }) =>
+        ({ event, claimedByMe, claimedByOrganization, participantCount }) =>
           !claimedByMe &&
           !claimedByOrganization &&
-          event.total_points >= businessVoteThreshold
+          participantCount >= businessVoteThreshold
       )
       .map(({ event }) => event),
   }

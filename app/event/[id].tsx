@@ -80,6 +80,8 @@ type DemandSummary = {
   people_counts: Record<string, number>
   answer_counts: Record<string, Record<string, number> | string[]>
   unforgettable_answers: string[]
+  sex_counts: Record<string, number>
+  age_category_counts: Record<string, number>
   claimed_by_me?: boolean
   claimed_org_name?: string | null
 }
@@ -91,6 +93,10 @@ type EventCreator = {
 
 function getPublicArtwork(path: string) {
   return supabase.storage.from('event-artists').getPublicUrl(path).data.publicUrl
+}
+
+function countTotal(counts: Record<string, number>) {
+  return Object.values(counts).reduce((sum, count) => sum + count, 0)
 }
 
 export default function EventDetailsScreen() {
@@ -644,9 +650,10 @@ export default function EventDetailsScreen() {
   const handleClaimOrganization = async () => {
     if (!event || !session || !isBusiness) return
     if (actionLock.current) return
-    if (event.total_points < businessVoteThreshold) {
+    const participantCount = demandSummary?.total_rsvps ?? 0
+    if (participantCount < businessVoteThreshold) {
       setNotice(
-        `This event needs at least ${businessVoteThreshold} points before your organization can claim it.`,
+        `This event needs at least ${businessVoteThreshold} participants before your organization can claim it.`,
         true
       )
       return
@@ -1077,20 +1084,20 @@ export default function EventDetailsScreen() {
                           <View
                             style={[
                               styles.thresholdPill,
-                              event.total_points >= businessVoteThreshold
+                              (demandSummary?.total_rsvps ?? 0) >= businessVoteThreshold
                                 ? styles.thresholdPillReady
                                 : styles.thresholdPillPending,
                             ]}>
                             <Text
                               style={[
                                 styles.thresholdPillText,
-                                event.total_points >= businessVoteThreshold
+                                (demandSummary?.total_rsvps ?? 0) >= businessVoteThreshold
                                   ? styles.thresholdPillTextReady
                                   : styles.thresholdPillTextPending,
                               ]}>
-                              {event.total_points >= businessVoteThreshold
+                              {(demandSummary?.total_rsvps ?? 0) >= businessVoteThreshold
                                 ? 'THRESHOLD MET'
-                                : `${event.total_points}/${businessVoteThreshold} PTS`}
+                                : `${demandSummary?.total_rsvps ?? 0}/${businessVoteThreshold} PEOPLE`}
                             </Text>
                           </View>
                         </View>
@@ -1108,98 +1115,138 @@ export default function EventDetailsScreen() {
 
                         {demandSummary ? (
                           <View style={styles.demandBox}>
-                            <Text style={styles.fieldLabel}>
-                              CONFIRMED ATTENDEES ({demandSummary.total_rsvps})
-                            </Text>
-                            <View style={styles.demandGrid}>
+                            <View style={styles.demandHero}>
+                              <Text style={styles.demandHeroLabel}>CONFIRMED ATTENDEES</Text>
+                              <Text style={styles.demandHeroValue}>
+                                {demandSummary.total_rsvps}
+                              </Text>
+                              <Text style={styles.demandHeroHint}>
+                                People who joined this event
+                              </Text>
+                            </View>
+
+                            <DemandSection title="EXPECTED SPEND" subtitle="Budget selected by attendees">
                               {budgetOptions.map((option) => (
-                                <View key={option.value} style={styles.demandChip}>
-                                  <Text style={styles.demandChipLabel}>{option.label}</Text>
-                                  <Text style={styles.demandChipValue}>
-                                    {demandSummary.budget_counts?.[option.value] ?? 0}
-                                  </Text>
-                                </View>
+                                <DemandProgressRow
+                                  key={option.value}
+                                  label={option.label}
+                                  count={demandSummary.budget_counts?.[option.value] ?? 0}
+                                  total={demandSummary.total_rsvps}
+                                />
                               ))}
-                            </View>
+                            </DemandSection>
 
-                            <Text style={styles.demandSectionLabel}>EXPECTED ARRIVAL TIME</Text>
-                            <View style={styles.demandGrid}>
+                            <DemandSection title="ARRIVAL TIME" subtitle="When attendees expect to arrive">
                               {arrivalTimeOptions.map((option) => (
-                                <View key={option.value} style={styles.demandChip}>
-                                  <Text style={styles.demandChipLabel}>{option.label}</Text>
-                                  <Text style={styles.demandChipValue}>
-                                    {demandSummary.arrival_time_counts?.[option.value] ?? 0}
-                                  </Text>
-                                </View>
+                                <DemandProgressRow
+                                  key={option.value}
+                                  label={option.label}
+                                  count={demandSummary.arrival_time_counts?.[option.value] ?? 0}
+                                  total={demandSummary.total_rsvps}
+                                />
                               ))}
-                            </View>
+                            </DemandSection>
 
-                            <Text style={styles.demandSectionLabel}>VIP / PREMIUM TICKET INTEREST</Text>
-                            <View style={styles.demandGrid}>
+                            <DemandSection title="VIP INTEREST" subtitle="Premium ticket interest">
                               {[
                                 { value: 'true', label: 'Interested' },
                                 { value: 'false', label: 'Not interested' },
                               ].map((option) => (
-                                <View key={option.value} style={styles.demandChip}>
-                                  <Text style={styles.demandChipLabel}>{option.label}</Text>
-                                  <Text style={styles.demandChipValue}>
-                                    {demandSummary.vitp_tickets_counts?.[option.value] ?? 0}
-                                  </Text>
-                                </View>
+                                <DemandProgressRow
+                                  key={option.value}
+                                  label={option.label}
+                                  count={demandSummary.vitp_tickets_counts?.[option.value] ?? 0}
+                                  total={demandSummary.total_rsvps}
+                                />
                               ))}
-                            </View>
+                            </DemandSection>
 
-                            <Text style={styles.demandSectionLabel}>PEOPLE COMING</Text>
-                            <View style={styles.demandGrid}>
+                            <DemandSection title="GROUP SIZE" subtitle="How many people are attending">
                               {peopleOptions.map((option) => (
-                                <View key={option} style={styles.demandChip}>
-                                  <Text style={styles.demandChipLabel}>{option}</Text>
-                                  <Text style={styles.demandChipValue}>
-                                    {demandSummary.people_counts?.[option] ?? 0}
-                                  </Text>
-                                </View>
+                                <DemandProgressRow
+                                  key={option}
+                                  label={option}
+                                  count={demandSummary.people_counts?.[option] ?? 0}
+                                  total={demandSummary.total_rsvps}
+                                />
                               ))}
-                            </View>
+                            </DemandSection>
+
+                            <DemandSection title="ATTENDEE SEX" subtitle="Self-reported profile information">
+                              {[
+                                'Male',
+                                'Female',
+                                'Other / Prefer not to say',
+                              ].map((option) => (
+                                <DemandProgressRow
+                                  key={option}
+                                  label={option}
+                                  count={demandSummary.sex_counts?.[option] ?? 0}
+                                  total={countTotal(demandSummary.sex_counts)}
+                                />
+                              ))}
+                            </DemandSection>
+
+                            <DemandSection title="ATTENDEE AGE" subtitle="Age ranges from profile birth dates">
+                              {['Under 18', '18–24', '25–34', '35–44', '45–54', '55+'].map(
+                                (option) => (
+                                  <DemandProgressRow
+                                    key={option}
+                                    label={option}
+                                    count={demandSummary.age_category_counts?.[option] ?? 0}
+                                    total={countTotal(demandSummary.age_category_counts)}
+                                  />
+                                )
+                              )}
+                            </DemandSection>
 
                             {event.organizer_questions.map((question) => {
                               const answerData = demandSummary.answer_counts?.[question.id]
                               return (
-                                <View key={question.id} style={styles.demandQuestion}>
-                                  <Text style={styles.demandSectionLabel}>{question.prompt}</Text>
+                                <DemandSection key={question.id} title={question.prompt}>
                                   {question.type === 'choice' && answerData && !Array.isArray(answerData) ? (
-                                    <View style={styles.demandGrid}>
+                                    <>
                                       {(question.options ?? []).map((option) => (
-                                        <View key={option} style={styles.demandChip}>
-                                          <Text style={styles.demandChipLabel}>{option}</Text>
-                                          <Text style={styles.demandChipValue}>
-                                            {answerData[option] ?? 0}
-                                          </Text>
-                                        </View>
+                                        <DemandProgressRow
+                                          key={option}
+                                          label={option}
+                                          count={answerData[option] ?? 0}
+                                          total={demandSummary.total_rsvps}
+                                        />
                                       ))}
-                                    </View>
+                                    </>
                                   ) : Array.isArray(answerData) ? (
                                     <View style={styles.demandAnswers}>
-                                      {answerData.map((answer, index) => (
-                                        <Text key={`${answer}-${index}`} style={styles.demandAnswer}>
-                                          {answer}
-                                        </Text>
-                                      ))}
+                                      {answerData.length > 0 ? (
+                                        answerData.map((answer, index) => (
+                                          <Text key={`${answer}-${index}`} style={styles.demandAnswer}>
+                                            {answer}
+                                          </Text>
+                                        ))
+                                      ) : (
+                                        <Text style={styles.demandEmpty}>No responses yet.</Text>
+                                      )}
                                     </View>
                                   ) : null}
-                                </View>
+                                </DemandSection>
                               )
                             })}
 
-                            <Text style={styles.demandSectionLabel}>
-                              WHAT WOULD MAKE THIS EVENT UNFORGETTABLE?
-                            </Text>
-                            <View style={styles.demandAnswers}>
-                              {(demandSummary.unforgettable_answers ?? []).map((answer, index) => (
-                                <Text key={`${answer}-${index}`} style={styles.demandAnswer}>
-                                  {answer}
-                                </Text>
-                              ))}
-                            </View>
+                            <DemandSection
+                              title="UNFORGETTABLE MOMENTS"
+                              subtitle="What attendees want from this event">
+                              <View style={styles.demandAnswers}>
+                                {(demandSummary.unforgettable_answers ?? []).length > 0 ? (
+                                  (demandSummary.unforgettable_answers ?? []).map((answer, index) => (
+                                    <Text key={`${answer}-${index}`} style={styles.demandAnswer}>
+                                      {answer}
+                                    </Text>
+                                  ))
+                                ) : (
+                                  <Text style={styles.demandEmpty}>No responses yet.</Text>
+                                )}
+                              </View>
+                            </DemandSection>
                           </View>
                         ) : null}
 
@@ -1214,7 +1261,7 @@ export default function EventDetailsScreen() {
                           <Text style={styles.actionHint}>
                             Already claimed by: {demandSummary.claimed_org_name}
                           </Text>
-                        ) : event.total_points >= businessVoteThreshold ? (
+                        ) : (demandSummary?.total_rsvps ?? 0) >= businessVoteThreshold ? (
                           <Pressable
                             disabled={busy}
                             onPress={handleClaimOrganization}
@@ -1228,7 +1275,7 @@ export default function EventDetailsScreen() {
                         ) : (
                           <Text style={styles.actionHint}>
                             This event can be claimed once it reaches{' '}
-                            {businessVoteThreshold} points.
+                            {businessVoteThreshold} participants.
                           </Text>
                         )}
                       </View>
@@ -1581,6 +1628,57 @@ function QuestionAnswerField({
           style={styles.answerInput}
         />
       )}
+    </View>
+  )
+}
+
+function DemandSection({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string
+  subtitle?: string
+  children: React.ReactNode
+}) {
+  return (
+    <View style={styles.demandSection}>
+      <View style={styles.demandSectionHeader}>
+        <Text style={styles.demandSectionTitle}>{title}</Text>
+        {subtitle ? <Text style={styles.demandSectionSubtitle}>{subtitle}</Text> : null}
+      </View>
+      {children}
+    </View>
+  )
+}
+
+function DemandProgressRow({
+  label,
+  count,
+  total,
+}: {
+  label: string
+  count: number
+  total: number
+}) {
+  const percentage = total > 0 ? Math.min(100, Math.round((count / total) * 100)) : 0
+
+  return (
+    <View style={styles.demandProgressRow}>
+      <View style={styles.demandProgressHeader}>
+        <Text style={styles.demandProgressLabel}>{label}</Text>
+        <Text style={styles.demandProgressValue}>
+          {count} · {percentage}%
+        </Text>
+      </View>
+      <View
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel={`${label}: ${percentage}%`}
+        accessibilityValue={{ min: 0, max: 100, now: percentage }}
+        style={styles.demandProgressTrack}>
+        <View style={[styles.demandProgressFill, { width: `${percentage}%` }]} />
+      </View>
     </View>
   )
 }
@@ -2027,30 +2125,82 @@ const styles = StyleSheet.create({
   thresholdPillText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
   thresholdPillTextReady: { color: AfterhoursTheme.textDark },
   thresholdPillTextPending: { color: AfterhoursTheme.lime },
-  demandBox: { gap: 8, marginTop: 2 },
-  demandGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  demandChip: {
-    width: '48%',
+  demandBox: { gap: 10, marginTop: 2 },
+  demandHero: {
+    alignItems: 'center',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 0, 0.35)',
+    backgroundColor: 'rgba(212, 255, 0, 0.08)',
+    paddingVertical: 16,
+  },
+  demandHeroLabel: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  demandHeroValue: {
+    color: AfterhoursTheme.lime,
+    fontSize: 34,
+    fontWeight: '900',
+    lineHeight: 38,
+    fontVariant: ['tabular-nums'],
+  },
+  demandHeroHint: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 11,
+  },
+  demandSection: {
+    gap: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: '#111111',
+    padding: 12,
+  },
+  demandSectionHeader: { gap: 2 },
+  demandSectionTitle: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  demandSectionSubtitle: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 10,
+    lineHeight: 14,
+  },
+  demandProgressRow: { gap: 6 },
+  demandProgressHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: AfterhoursTheme.border,
-    borderRadius: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: AfterhoursTheme.surface,
+    gap: 8,
   },
-  demandChipLabel: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '700' },
-  demandChipValue: { color: AfterhoursTheme.lime, fontSize: 12, fontWeight: '900' },
-  demandSectionLabel: {
+  demandProgressLabel: {
+    flex: 1,
     color: AfterhoursTheme.textSecondary,
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.7,
-    marginTop: 8,
+    fontSize: 11,
+    fontWeight: '700',
   },
-  demandQuestion: { gap: 7 },
+  demandProgressValue: {
+    color: AfterhoursTheme.lime,
+    fontSize: 11,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  demandProgressTrack: {
+    height: 8,
+    overflow: 'hidden',
+    borderRadius: 999,
+    backgroundColor: AfterhoursTheme.border,
+  },
+  demandProgressFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: AfterhoursTheme.lime,
+  },
   demandAnswers: { gap: 7 },
   demandAnswer: {
     color: AfterhoursTheme.textPrimary,
@@ -2062,6 +2212,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     backgroundColor: AfterhoursTheme.surface,
+  },
+  demandEmpty: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 11,
+    fontStyle: 'italic',
   },
   claimedBanner: {
     flexDirection: 'row',

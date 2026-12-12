@@ -58,11 +58,59 @@ export default function BusinessDashboardScreen() {
   const [selectedBusinessThreshold, setSelectedBusinessThreshold] = useState(businessVoteThreshold)
   const [thresholdSaving, setThresholdSaving] = useState(false)
   const [thresholdError, setThresholdError] = useState<string | null>(null)
+  const [participantCounts, setParticipantCounts] = useState<Record<string, number>>({})
+  const [participantCountsLoading, setParticipantCountsLoading] = useState(false)
+  const [participantCountsError, setParticipantCountsError] = useState<string | null>(null)
   const thresholdSaveLock = useRef(false)
 
   useEffect(() => {
     setSelectedBusinessThreshold(businessVoteThreshold)
   }, [businessVoteThreshold])
+
+  useEffect(() => {
+    let active = true
+    if (!isBusiness) {
+      setParticipantCounts({})
+      setParticipantCountsLoading(false)
+      setParticipantCountsError(null)
+      return () => {
+        active = false
+      }
+    }
+
+    const eventIds = events.map((event) => event.id)
+    if (eventIds.length === 0) {
+      setParticipantCounts({})
+      setParticipantCountsLoading(false)
+      setParticipantCountsError(null)
+      return () => {
+        active = false
+      }
+    }
+
+    setParticipantCountsLoading(true)
+    setParticipantCountsError(null)
+    void supabase.rpc('get_event_participant_counts', { p_event_ids: eventIds }).then(
+      ({ data, error }) => {
+        if (!active) return
+        if (error) {
+          setParticipantCounts({})
+          setParticipantCountsError(error.message)
+        } else {
+          setParticipantCounts(
+            data && typeof data === 'object' && !Array.isArray(data)
+              ? (data as Record<string, number>)
+              : {}
+          )
+        }
+        setParticipantCountsLoading(false)
+      }
+    )
+
+    return () => {
+      active = false
+    }
+  }, [events, isBusiness])
 
   const handleRefresh = async () => {
     if (refreshing) return
@@ -102,19 +150,29 @@ export default function BusinessDashboardScreen() {
     )
   }, [activeCityFilterList, eventsInBusinessCities])
 
+  const participantCount = useCallback(
+    (eventId: string) => participantCounts[eventId] ?? 0,
+    [participantCounts]
+  )
+
   const eligibleEvents = useMemo(
-    () => cityScopedEvents.filter((event) => event.total_points >= selectedBusinessThreshold),
-    [cityScopedEvents, selectedBusinessThreshold]
+    () =>
+      cityScopedEvents.filter(
+        (event) => participantCount(event.id) >= selectedBusinessThreshold
+      ),
+    [cityScopedEvents, participantCount, selectedBusinessThreshold]
   )
 
   const displayedEvents = useMemo(() => {
     const source = thresholdFilter === 'eligible' ? eligibleEvents : cityScopedEvents
-    return [...source].sort((a, b) => b.total_points - a.total_points)
-  }, [cityScopedEvents, eligibleEvents, thresholdFilter])
+    return [...source].sort(
+      (a, b) => participantCount(b.id) - participantCount(a.id)
+    )
+  }, [cityScopedEvents, eligibleEvents, participantCount, thresholdFilter])
 
-  const totalDemandPoints = useMemo(
-    () => cityScopedEvents.reduce((sum, event) => sum + event.total_points, 0),
-    [cityScopedEvents]
+  const totalParticipants = useMemo(
+    () => cityScopedEvents.reduce((sum, event) => sum + participantCount(event.id), 0),
+    [cityScopedEvents, participantCount]
   )
 
   const cityBreakdown = useMemo(() => {
@@ -123,17 +181,20 @@ export default function BusinessDashboardScreen() {
         eventMatchesSelectedCities(event, [city])
       )
       const eligibleCount = cityEvents.filter(
-        (event) => event.total_points >= selectedBusinessThreshold
+        (event) => participantCount(event.id) >= selectedBusinessThreshold
       ).length
-      const pointsSum = cityEvents.reduce((sum, event) => sum + event.total_points, 0)
+      const participantSum = cityEvents.reduce(
+        (sum, event) => sum + participantCount(event.id),
+        0
+      )
       return {
         city,
         totalCount: cityEvents.length,
         eligibleCount,
-        pointsSum,
+        participantSum,
       }
     })
-  }, [activityCities, eventsInBusinessCities, selectedBusinessThreshold])
+  }, [activityCities, eventsInBusinessCities, participantCount, selectedBusinessThreshold])
 
   const handleSaveBusinessThreshold = useCallback(async (value: number) => {
     if (thresholdSaveLock.current) return
@@ -258,8 +319,8 @@ export default function BusinessDashboardScreen() {
                   <View style={styles.titleBlock}>
                     <Text style={styles.title}>TOP EVENTS</Text>
                     <Text style={styles.subtitle}>
-                      Demand from your activity cities · Organizing threshold:{' '}
-                      {selectedBusinessThreshold}+ points
+                      Demand from your activity cities · Participant threshold:{' '}
+                      {selectedBusinessThreshold}+ people
                     </Text>
                   </View>
                   <Pressable
@@ -276,10 +337,15 @@ export default function BusinessDashboardScreen() {
                 {refreshError ? (
                   <Text style={styles.refreshError}>{refreshError}</Text>
                 ) : null}
+                {participantCountsError ? (
+                  <Text style={styles.refreshError}>
+                    Could not load participant counts: {participantCountsError}
+                  </Text>
+                ) : null}
                 <View style={styles.thresholdCard}>
                   <View style={styles.thresholdHeader}>
                     <View style={styles.thresholdTitleWrap}>
-                      <Text style={styles.thresholdTitle}>MINIMUM POINTS THRESHOLD</Text>
+                      <Text style={styles.thresholdTitle}>MINIMUM PARTICIPANTS</Text>
                       <Text style={styles.thresholdDescription}>
                         Events that reach the threshold appear under “Above threshold”.
                       </Text>
@@ -294,10 +360,10 @@ export default function BusinessDashboardScreen() {
                   />
                   <View style={styles.thresholdRange}>
                     <Text style={styles.thresholdRangeText}>
-                      {BUSINESS_VOTE_THRESHOLD_MIN} PTS
+                      {BUSINESS_VOTE_THRESHOLD_MIN} PEOPLE
                     </Text>
                     <Text style={styles.thresholdRangeText}>
-                      {BUSINESS_VOTE_THRESHOLD_MAX} PTS
+                      {BUSINESS_VOTE_THRESHOLD_MAX} PEOPLE
                     </Text>
                   </View>
                   {thresholdSaving ? (
@@ -371,9 +437,9 @@ export default function BusinessDashboardScreen() {
                         </Text>
                       </View>
                       <View style={styles.kpiCard}>
-                        <Text style={styles.kpiLabel}>TOTAL POINTS</Text>
-                        <Text style={styles.kpiValue}>{totalDemandPoints}</Text>
-                        <Text style={styles.kpiHint}>active demand</Text>
+                        <Text style={styles.kpiLabel}>TOTAL PARTICIPANTS</Text>
+                        <Text style={styles.kpiValue}>{totalParticipants}</Text>
+                        <Text style={styles.kpiHint}>confirmed attendees</Text>
                       </View>
                       <View style={styles.kpiCard}>
                         <Text style={styles.kpiLabel}>EVENTS</Text>
@@ -390,7 +456,7 @@ export default function BusinessDashboardScreen() {
                             <Text style={styles.breakdownCity}>{item.city}</Text>
                             <Text style={styles.breakdownMeta}>
                               {item.eligibleCount} above threshold · {item.totalCount} total ·{' '}
-                              {item.pointsSum} pts
+                              {item.participantSum} people
                             </Text>
                           </View>
                         ))}
@@ -436,7 +502,7 @@ export default function BusinessDashboardScreen() {
                   </>
                 )}
 
-                {loading ? (
+                {loading || participantCountsLoading ? (
                   <View style={styles.stateBox}>
                     <ActivityIndicator color={AfterhoursTheme.lime} />
                   </View>
@@ -453,11 +519,11 @@ export default function BusinessDashboardScreen() {
               </View>
             }
             ListEmptyComponent={
-              !loading && !error && activityCities.length > 0 ? (
+              !loading && !participantCountsLoading && !error && activityCities.length > 0 ? (
                 <View style={styles.stateBox}>
                   <Text style={styles.stateText}>
                     {thresholdFilter === 'eligible'
-                      ? `No event in your selected cities has reached the ${selectedBusinessThreshold}-point threshold yet.`
+                      ? `No event in your selected cities has reached the ${selectedBusinessThreshold}-participant threshold yet.`
                       : 'There are no upcoming events in your selected cities yet.'}
                   </Text>
                   {thresholdFilter === 'eligible' && cityScopedEvents.length > 0 ? (
@@ -480,6 +546,7 @@ export default function BusinessDashboardScreen() {
                 event={item}
                 rank={index + 1}
                 threshold={selectedBusinessThreshold}
+                participantCount={participantCount(item.id)}
                 onPress={openEvent}
               />
             )}
@@ -575,15 +642,17 @@ function BusinessEventRankCard({
   event,
   rank,
   threshold,
+  participantCount,
   onPress,
 }: {
   event: EventSummary
   rank: number
   threshold: number
+  participantCount: number
   onPress: (eventId: string) => void
 }) {
-  const isEligible = event.total_points >= threshold
-  const progressPercent = Math.min(100, Math.round((event.total_points / threshold) * 100))
+  const isEligible = participantCount >= threshold
+  const progressPercent = Math.min(100, Math.round((participantCount / threshold) * 100))
   const resolvedCity = resolveEventCity(event)
 
   return (
@@ -608,7 +677,9 @@ function BusinessEventRankCard({
                   styles.statusPillText,
                   isEligible ? styles.statusPillTextReady : styles.statusPillTextPending,
                 ]}>
-                {isEligible ? 'THRESHOLD REACHED' : `${event.total_points}/${threshold} PTS`}
+                {isEligible
+                  ? 'THRESHOLD REACHED'
+                  : `${participantCount}/${threshold} PEOPLE`}
               </Text>
             </View>
           </View>
@@ -628,7 +699,7 @@ function BusinessEventRankCard({
           <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
         </View>
         <View style={styles.pointsSummaryRow}>
-          <Text style={styles.pointsCount}>{event.total_points} POINTS</Text>
+          <Text style={styles.pointsCount}>{participantCount} PARTICIPANTS</Text>
           <View style={styles.openDetailsHint}>
             <Text style={styles.openDetailsText}>DETAILS & ORGANIZE</Text>
             <Feather name="arrow-up-right" size={13} color={AfterhoursTheme.lime} />

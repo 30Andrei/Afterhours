@@ -423,9 +423,21 @@ export function AccountPanel({
 
   const handleClaimBusinessEvent = async (event: EventSummary) => {
     if (!session || !isBusiness || businessClaimLock.current) return
-    if (event.total_points < businessVoteThreshold) {
+    const { data: demandData, error: demandError } = await supabase.rpc(
+      'get_event_demand_summary',
+      { p_event_id: event.id }
+    )
+    if (demandError) {
+      setNotice(demandError.message, true)
+      return
+    }
+    const participantCount =
+      demandData && typeof demandData === 'object' && !Array.isArray(demandData)
+        ? demandData.total_rsvps
+        : 0
+    if (typeof participantCount !== 'number' || participantCount < businessVoteThreshold) {
       setNotice(
-        `This event needs at least ${businessVoteThreshold} points before your organization can claim it.`,
+        `This event needs at least ${businessVoteThreshold} participants before your organization can claim it.`,
         true
       )
       return
@@ -972,8 +984,8 @@ export function AccountPanel({
                 </View>
               </View>
               <Text style={styles.pointsHint}>
-                Prag eligibilitate organizare: {businessVoteThreshold}+ puncte. Vezi topul
-                evenimentelor din orașele selectate.
+                Participant threshold: {businessVoteThreshold}+ people. View the top
+                events in your selected cities.
               </Text>
               <Pressable
                 onPress={() => router.push('/(tabs)/business' as never)}
@@ -1272,7 +1284,7 @@ export function AccountPanel({
                       CHOOSE AN EVENT TO ORGANIZE
                     </Text>
                     <Text style={styles.profileEventSubtitle}>
-                      Eligible events need at least {businessVoteThreshold} points.
+                      Eligible events need at least {businessVoteThreshold} participants.
                     </Text>
                   </View>
                   {contextCities.length === 0 ? (
