@@ -1,72 +1,110 @@
 import { Feather } from '@expo/vector-icons'
-import React from 'react'
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import React, { PureComponent } from 'react'
+import { Image, Pressable, StyleSheet, Text, View, type PressableStateCallbackType } from 'react-native'
 
 import { FriendsGoingBadge } from '@/components/social/FriendsGoing'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
 
-export function EventListCard({
-  event,
-  onPress,
-  going = false,
-}: {
+export interface EventListCardProps {
   event: EventSummary
   onPress: (eventId: string) => void
   /** The signed-in user already marked "I'm going" on this event. */
   going?: boolean
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`View ${event.artist_name} at ${event.venue_name}${going ? ". You're going" : ''}`}
-      onPress={() => onPress(event.id)}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
-      <Image source={{ uri: event.artist_image_url }} style={styles.image} resizeMode="cover" />
-      <View style={styles.info}>
-        <View style={styles.titleRow}>
-          <Text style={styles.artist} numberOfLines={1}>
-            {event.artist_name}
-          </Text>
-          {event.scheduled ? (
-            <View style={styles.scheduledBadge}>
-              <Feather name="tag" size={11} color={AfterhoursTheme.textDark} />
-              <Text style={styles.scheduledBadgeText}>UP NEXT</Text>
-            </View>
-          ) : isHypedEvent(event) ? (
-            <View style={styles.hypedBadge}>
-              <Feather name="zap" size={11} color="#FFFFFF" />
-              <Text style={styles.hypedBadgeText}>HYPED</Text>
-            </View>
-          ) : null}
+}
+
+export class EventListCard extends React.Component {
+  private handlePress = (): void => {
+    const { event, onPress } = this.props
+    onPress(event.id)
+  }
+
+  private getCardStyle = ({ pressed }: PressableStateCallbackType) => [
+    styles.card,
+    pressed && styles.pressed,
+  ]
+
+  private renderStatusBadge() {
+    const { event } = this.props
+
+    if (event.scheduled) {
+      return (
+        <View style={styles.scheduledBadge}>
+          <Feather name="tag" size={11} color={AfterhoursTheme.textDark} />
+          <Text style={styles.scheduledBadgeText}>UP NEXT</Text>
         </View>
-        <View style={styles.metaRow}>
-          <Feather name="map-pin" size={13} color={AfterhoursTheme.lime} />
-          <Text style={styles.metaText} numberOfLines={1}>
-            {event.venue_name}
-          </Text>
+      )
+    }
+
+    if (isHypedEvent(event)) {
+      return (
+        <View style={styles.hypedBadge}>
+          <Feather name="zap" size={11} color="#FFFFFF" />
+          <Text style={styles.hypedBadgeText}>HYPED</Text>
         </View>
-        <View style={styles.metaRow}>
-          <Feather name="calendar" size={13} color={AfterhoursTheme.lime} />
-          <Text style={styles.metaText} numberOfLines={1}>
-            {formatEventDate(event.event_at)}
-          </Text>
+      )
+    }
+
+    return null
+  }
+
+  render() {
+    const { event, going = false } = this.props
+    const accessibilityLabel = `View ${event.artist_name} at ${event.venue_name}${going ? ". You're going" : ''}`
+
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        onPress={this.handlePress}
+        style={this.getCardStyle}>
+        <Image source={{ uri: event.artist_image_url }} style={styles.image} resizeMode="cover" />
+        <View style={styles.info}>
+          <View style={styles.titleRow}>
+            <Text style={styles.artist} numberOfLines={1}>
+              {event.artist_name}
+            </Text>
+            {this.renderStatusBadge()}
+          </View>
+
+          <View style={styles.metaRow}>
+            <Feather name="map-pin" size={13} color={AfterhoursTheme.lime} />
+            <Text style={styles.metaText} numberOfLines={1}>
+              {event.venue_name}
+            </Text>
+          </View>
+
+          <View style={styles.metaRow}>
+            <Feather name="calendar" size={13} color={AfterhoursTheme.lime} />
+            <Text style={styles.metaText} numberOfLines={1}>
+              {formatEventDate(event.event_at)}
+            </Text>
+          </View>
+
+          <FriendsGoingBadge eventId={event.id} eventName={event.artist_name} />
+
+          {this.props.text !== undefined ? 
+            <View style={{display: "flex", flexDirection: "row", alignItems: "center", gap: 7}}>
+              <Feather name="zap" size={13} color={AfterhoursTheme.lime} />
+              <Text style={styles.profileBackingText}>{this.props.text}</Text>
+            </View> : ""
+          }
+
+          <View style={styles.pointsRow}>
+            <Text style={styles.points}>{event.total_points} POINTS</Text>
+            {going ? (
+              <View style={styles.goingBadge}>
+                <Feather name="check" size={11} color={AfterhoursTheme.textPrimary} />
+                <Text style={styles.goingBadgeText}>I’M GOING</Text>
+              </View>
+            ) : (
+              <Feather name="arrow-up-right" size={15} color={AfterhoursTheme.textSecondary} />
+            )}
+          </View>
         </View>
-        <FriendsGoingBadge eventId={event.id} eventName={event.artist_name} />
-        <View style={styles.pointsRow}>
-          <Text style={styles.points}>{event.total_points} POINTS</Text>
-          {going ? (
-            <View style={styles.goingBadge}>
-              <Feather name="check" size={11} color={AfterhoursTheme.textPrimary} />
-              <Text style={styles.goingBadgeText}>I’M GOING</Text>
-            </View>
-          ) : (
-            <Feather name="arrow-up-right" size={15} color={AfterhoursTheme.textSecondary} />
-          )}
-        </View>
-      </View>
-    </Pressable>
-  )
+      </Pressable>
+    )
+  }
 }
 
 const styles = StyleSheet.create({
@@ -146,4 +184,5 @@ const styles = StyleSheet.create({
   metaText: { flex: 1, color: AfterhoursTheme.textSecondary, fontSize: 12 },
   pointsRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 },
   points: { flex: 1, color: AfterhoursTheme.lime, fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
+  profileBackingText: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '700' }
 })

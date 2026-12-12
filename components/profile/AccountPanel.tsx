@@ -1206,14 +1206,7 @@ export function AccountPanel({
                   {votedEvents.length > 0 ? (
                     votedEvents.map((event) => (
                       <View key={`voted-${event.id}`} style={styles.votedProfileEventRow}>
-                        <EventListCard event={event} onPress={handleOpenEvent} />
-                        <View style={styles.profileBackingBadge}>
-                          <Feather name="zap" size={13} color={AfterhoursTheme.lime} />
-                          <Text style={styles.profileBackingText}>
-                            @{profile.username} backed this night with{' '}
-                            {event.points_spent.toLocaleString('en-US')} pts
-                          </Text>
-                        </View>
+                        <EventListCard event={event} onPress={handleOpenEvent} text={profile.username + " backed with " + event.points_spent.toLocaleString('en-US') + " pts"}/>
                       </View>
                     ))
                   ) : (
