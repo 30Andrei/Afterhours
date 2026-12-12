@@ -1,5 +1,4 @@
-import { useFocusEffect } from 'expo-router'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { fetchUpcomingEvents, type EventSummary, type MapCoordinate } from '@/lib/events'
 
@@ -14,6 +13,7 @@ function useUpcomingEvents(
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const requestId = useRef(0)
+  const hasLoaded = useRef(false)
 
   const load = useCallback(async (showLoading = true) => {
     const currentRequestId = ++requestId.current
@@ -33,14 +33,15 @@ function useUpcomingEvents(
     }
   }, [limit, location?.latitude, location?.longitude])
 
-  useFocusEffect(
-    useCallback(() => {
-      if (enabled) void load()
-      return () => {
-        requestId.current += 1
-      }
-    }, [enabled, load])
-  )
+  useEffect(() => {
+    if (enabled && !hasLoaded.current) {
+      hasLoaded.current = true
+      void load()
+    }
+    return () => {
+      requestId.current += 1
+    }
+  }, [enabled, load])
 
   return { events, loading, error, reload: load }
 }
