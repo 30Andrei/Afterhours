@@ -18,6 +18,7 @@ import {
 
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { EventListCard } from '@/components/events/EventListCard'
+import { PointsIcon } from '@/components/PointsIcon'
 import { AfterhoursTheme } from '@/constants/Colors'
 import {
   BusinessLocationsPicker,
@@ -898,7 +899,7 @@ export function AccountPanel({
                   <Text style={styles.points}>{profile.points}</Text>
                 </View>
                 <View style={styles.pointsIcon}>
-                  <Feather name="star" size={21} color={AfterhoursTheme.textDark} />
+                  <PointsIcon size={21} />
                 </View>
               </View>
               <View style={styles.pointsActions}>

@@ -21,6 +21,7 @@ import { type EventSummary } from '@/lib/events'
 import { fetchProfileEvents, type ProfileVotedEvent } from '@/lib/profile-events'
 import { supabase } from '@/lib/supabase'
 import { LogoHeader } from '@/components/LogoHeader'
+import { PointsIcon } from '@/components/PointsIcon'
 
 type PublicProfile = {
   username: string
@@ -258,7 +259,7 @@ export default function UserProfileScreen() {
                       accessible
                       accessibilityLabel={`${profile.points.toLocaleString('en-US')} points`}
                       style={styles.pointsPill}>
-                      <Feather name="star" size={13} color={AfterhoursTheme.lime} />
+                      <PointsIcon size={13} />
                       <Text style={styles.pointsValue}>
                         {profile.points.toLocaleString('en-US')}
                       </Text>

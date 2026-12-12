@@ -3,6 +3,7 @@ import React from 'react'
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { AfterhoursTheme } from '@/constants/Colors'
+import { PointsIcon } from '@/components/PointsIcon'
 import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
 
 export function EventListCard({
@@ -52,7 +53,7 @@ export function EventListCard({
           </Text>
         </View>
         <View style={styles.pointsRow}>
-          <Feather name="star" size={13} color={AfterhoursTheme.lime} />
+          <PointsIcon size={13} />
           <Text style={styles.points}>{event.total_points} POINTS</Text>
           {going ? (
             <View style={styles.goingBadge}>
