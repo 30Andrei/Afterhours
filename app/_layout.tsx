@@ -61,6 +61,7 @@ function RootLayoutNav() {
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0A0A0A' } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="event/[id]" />
+          <Stack.Screen name="event-analytics/[id]" />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="settings" />
           <Stack.Screen name="follows/[id]" />
