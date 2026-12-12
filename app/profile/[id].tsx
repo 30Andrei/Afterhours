@@ -21,7 +21,11 @@ import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { type EventSummary } from '@/lib/events'
 import { fetchFollowStats, type FollowStats as FollowStatsData } from '@/lib/follows'
-import { fetchProfileEvents, type ProfileVotedEvent } from '@/lib/profile-events'
+import {
+  fetchBusinessClaimedEvents,
+  fetchProfileEvents,
+  type ProfileVotedEvent,
+} from '@/lib/profile-events'
 import { supabase } from '@/lib/supabase'
 import { LogoHeader } from '@/components/LogoHeader'
 import { ProfileRankCard } from '@/components/profile/ProfileRankCard'
@@ -39,6 +43,7 @@ type PublicProfile = {
 type ProfileFeedItem =
   | { id: string; kind: 'heading'; title: string; subtitle?: string }
   | { id: string; kind: 'organized'; event: EventSummary }
+  | { id: string; kind: 'hosted'; event: EventSummary }
   | { id: string; kind: 'voted'; event: ProfileVotedEvent }
   | { id: string; kind: 'empty'; message: string }
 
@@ -96,13 +101,12 @@ export default function UserProfileScreen() {
       setError(null)
 
       try {
-        const [profileResult, profileEvents, stats] = await Promise.all([
+        const [profileResult, stats] = await Promise.all([
           supabase
             .from('profiles')
             .select('username, avatar_path, points, account_type, organization_name')
             .eq('id', profileId)
             .maybeSingle(),
-          fetchProfileEvents(profileId),
           // Follow stats are secondary: a failure shouldn't hide the profile
           fetchFollowStats(profileId, viewerId).catch((caught) => {
             console.error('[UserProfileScreen] Could not load follow stats:', caught)
@@ -114,9 +118,24 @@ export default function UserProfileScreen() {
         if (profileResult.error) throw profileResult.error
         if (!profileResult.data) throw new Error('This user profile could not be found.')
 
+        const loadedProfile = profileResult.data as PublicProfile
+        // Businesses only show the events they host; votes and created events are user things.
+        const isBusinessProfile = loadedProfile.account_type === 'business'
+        const profileEvents = isBusinessProfile
+          ? {
+              // A failure here shouldn't hide the whole business profile.
+              organizedEvents: await fetchBusinessClaimedEvents(profileId).catch((caught) => {
+                console.error('[UserProfileScreen] Could not load hosted events:', caught)
+                return [] as EventSummary[]
+              }),
+              votedEvents: [] as ProfileVotedEvent[],
+              totalPointsSpent: 0,
+            }
+          : await fetchProfileEvents(profileId)
+
         if (currentRequestId !== requestId.current) return
 
-        setProfile(profileResult.data as PublicProfile)
+        setProfile(loadedProfile)
         setFollowStats(stats)
         setEvents(profileEvents.organizedEvents)
         setVotedEvents(profileEvents.votedEvents)
@@ -196,7 +215,19 @@ export default function UserProfileScreen() {
   }
 
   const rank = getPromoterRank(events.length)
-  const feedItems: ProfileFeedItem[] = [
+  const isBusinessProfile = profile?.account_type === 'business'
+  const businessName = profile?.organization_name?.trim() || `@${profile?.username ?? ''}`
+  const feedItems: ProfileFeedItem[] = isBusinessProfile ? [
+    {
+      id: 'hosted-heading',
+      kind: 'heading',
+      title: 'EVENTS HOSTED',
+      subtitle: `Nights ${businessName} took on`,
+    },
+    ...(events.length > 0
+      ? events.map((event) => ({ id: `hosted-${event.id}`, kind: 'hosted' as const, event }))
+      : [{ id: 'hosted-empty', kind: 'empty' as const, message: 'No events hosted yet.' }]),
+  ] : [
     { id: 'organized-heading', kind: 'heading', title: 'NIGHTS PLANNED' },
     ...(events.length > 0
       ? events.map((event) => ({ id: `organized-${event.id}`, kind: 'organized' as const, event }))
@@ -298,11 +329,18 @@ export default function UserProfileScreen() {
                   )}
                   <View style={styles.identityRow}>
                     <Text style={styles.username} numberOfLines={1}>
-                      @{profile.username}
+                      {isBusinessProfile ? businessName : `@${profile.username}`}
                     </Text>
 
                   </View>
-                  <ProfileRankCard display='compact' pointsSpent={totalPointsSpent} />
+                  {isBusinessProfile ? (
+                    <View style={styles.businessTag}>
+                      <Feather name="briefcase" size={11} color={AfterhoursTheme.textDark} />
+                      <Text style={styles.businessTagText}>BUSINESS · @{profile.username}</Text>
+                    </View>
+                  ) : (
+                    <ProfileRankCard display='compact' pointsSpent={totalPointsSpent} />
+                  )}
                   
                   {showRankRange ? (
                     <View style={styles.rankRange}>
@@ -387,7 +425,7 @@ export default function UserProfileScreen() {
                 )
               }
 
-              if (item.kind === 'organized') {
+              if (item.kind === 'organized' || item.kind === 'hosted') {
                 return (
                   <View style={styles.eventRow}>
                     <EventListCard event={item.event} onPress={handleOpenEvent} />
@@ -433,6 +471,17 @@ export default function UserProfileScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
+  businessTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  businessTagText: { color: AfterhoursTheme.textDark, fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
   adminPanel: {
     alignSelf: 'stretch',
     flexDirection: 'row',

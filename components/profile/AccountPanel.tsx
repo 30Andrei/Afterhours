@@ -29,7 +29,6 @@ import {
   type BusinessLocationItem,
 } from '@/components/profile/CountyCityPicker'
 import { DateOfBirthField } from '@/components/profile/DateOfBirthField'
-import { ProfileRankCard } from '@/components/profile/ProfileRankCard'
 import { synchronizeBusinessProfile } from '@/lib/business-profile'
 import { type EventSummary } from '@/lib/events'
 import { useAuth, type Profile } from '@/lib/auth-context'
@@ -940,6 +939,7 @@ export function AccountPanel({
                 followers={followStats?.followers ?? null}
                 following={followStats?.following ?? null}
                 showFollowing={!isBusiness}
+                pointsSpent={totalPointsSpent}
               />
             </View>
           ) : null}
@@ -1052,12 +1052,6 @@ export function AccountPanel({
                   Claim every day to keep your streak. It resets at midnight Romania time.
                 </Text>
               </View> */}
-            </View>
-          ) : null}
-
-          {!isEditing && !isBusiness ? (
-            <View style={styles.profileRankCardWrap}>
-              <ProfileRankCard pointsSpent={totalPointsSpent} />
             </View>
           ) : null}
 

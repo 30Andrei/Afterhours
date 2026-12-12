@@ -44,6 +44,23 @@ export async function fetchProfileEvents(userId: string): Promise<{
   return { organizedEvents, votedEvents, totalPointsSpent }
 }
 
+/**
+ * Events a business account has claimed (hosts), for its public profile.
+ * Upcoming events first (soonest first), then past events (most recent first).
+ */
+export async function fetchBusinessClaimedEvents(businessId: string): Promise<EventSummary[]> {
+  const { data, error } = await supabase.rpc('get_business_claimed_event_ids', {
+    p_business_id: businessId,
+  })
+  if (error) throw error
+  const ids = ((data ?? []) as { event_id: string }[]).map((row) => row.event_id)
+  const events = await fetchEventSummariesByIds(ids)
+  const now = Date.now()
+  const upcoming = events.filter((event) => Date.parse(event.event_at) >= now)
+  const past = events.filter((event) => Date.parse(event.event_at) < now).reverse()
+  return [...upcoming, ...past]
+}
+
 export async function fetchBusinessProfileEvents(
   activityCities: string[],
   businessVoteThreshold: number

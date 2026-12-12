@@ -313,7 +313,7 @@ export function AuthPanel() {
                     USER
                   </Text>
                   <Text style={styles.accountTypeDesc}>
-                    Votează artiști, strânge puncte & participă
+                    Vote for artists, gather points and engage!
                   </Text>
                 </Pressable>
 
@@ -341,7 +341,7 @@ export function AuthPanel() {
                     BUSINESS
                   </Text>
                   <Text style={styles.accountTypeDesc}>
-                    Organizezi eventuri peste prag în orașele tale
+                    Involve in the events located in the area of your business!
                   </Text>
                 </Pressable>
               </View>
