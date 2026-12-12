@@ -6,6 +6,7 @@ import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native
 import { AfterhoursTheme } from '@/constants/Colors';
 import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
 import { CARD_MEDIA_HEIGHT } from './heroCarouselLayout';
+import { ButonPrimary } from '../ButonPrimary';
 
 interface HeroEventCardProps {
   event: EventSummary;

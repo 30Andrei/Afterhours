@@ -1,6 +1,6 @@
 import { AfterhoursTheme } from "@/constants/Colors";
 import React, { Children } from "react";
-import { StyleSheet, View, Pressable, Text } from "react-native";
+import { StyleSheet, View, Pressable, Text, TouchableOpacity } from "react-native";
 
 class ButonPrimary extends React.Component {
     stil = StyleSheet.create({
@@ -23,10 +23,10 @@ class ButonPrimary extends React.Component {
     
     render() {
         return (
-            <Pressable style={this.stil.butonPrimary} accessibilityRole="button" onPress={this.props.onPress}>
+            <TouchableOpacity style={this.stil.butonPrimary} accessibilityRole="button" onPress={this.props.onPress}>
                 {this.props.text != null ? <Text style={this.stil.textButonPrimary}>{this.props.text.toUpperCase()}</Text> : ""}
                 {this.props.text == null ? <View style={{display: "flex", flexDirection: "row", alignItems: "center", gap: 5}}>{this.props.children}</View> : ""}
-            </Pressable>
+            </TouchableOpacity>
         );
     }
 }

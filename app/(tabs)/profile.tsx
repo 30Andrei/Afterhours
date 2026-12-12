@@ -8,6 +8,7 @@ import { AccountPanel } from '@/components/profile/AccountPanel';
 import { AuthPanel } from '@/components/profile/AuthPanel';
 import { AfterhoursTheme } from '@/constants/Colors';
 import { useAuth } from '@/lib/auth-context';
+import { LogoHeader } from '@/components/LogoHeader';
 
 export default function ProfileTabScreen() {
   const { session, profile, isLoading, error, refreshProfile } = useAuth();
@@ -16,6 +17,9 @@ export default function ProfileTabScreen() {
     <GraffitiBackground>
       <StatusBar style="light" />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <View style={{marginHorizontal: 20, paddingVertical: 12}}>
+          <LogoHeader/>
+        </View>
         {isLoading ? (
           <View style={styles.loading}>
             <ActivityIndicator size="large" color={AfterhoursTheme.lime} />

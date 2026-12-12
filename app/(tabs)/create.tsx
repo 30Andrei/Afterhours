@@ -9,6 +9,7 @@ import { EventCreatePanel } from '@/components/events/EventCreatePanel'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
+import { LogoHeader } from '@/components/LogoHeader'
 
 export default function CreateEventScreen() {
   const { isBusiness } = useAuth()
@@ -17,6 +18,9 @@ export default function CreateEventScreen() {
     <GraffitiBackground>
       <StatusBar style="light" />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <View style={{marginHorizontal: 20, paddingVertical: 12}}>
+          <LogoHeader/>
+        </View>
         <View style={styles.container}>
           {isBusiness ? (
             <View style={styles.businessNotice}>

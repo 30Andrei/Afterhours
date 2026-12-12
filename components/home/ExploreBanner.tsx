@@ -4,6 +4,7 @@ import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AfterhoursTheme } from '@/constants/Colors';
+import { ButonPrimary } from '../ButonPrimary';
 
 interface ExploreBannerProps {
   onExplorePress: () => void;
@@ -16,9 +17,8 @@ interface ExploreBannerProps {
 export function ExploreBanner({ onExplorePress }: ExploreBannerProps) {
   return (
     <View style={styles.section}>
-      <Pressable
-        onPress={onExplorePress}
-        style={({ pressed }) => [styles.bannerCard, pressed && styles.pressed]}
+      <View
+        style={styles.bannerCard}
         accessibilityRole="button"
         accessibilityLabel="Find your vibe tonight, explore events">
         <Image
@@ -46,12 +46,12 @@ export function ExploreBanner({ onExplorePress }: ExploreBannerProps) {
             <Text style={styles.bannerSubtitle}>Lights low. Volume up.</Text>
           </View>
 
-          <View style={styles.ctaButton}>
+          <ButonPrimary onPress={onExplorePress}>
             <Text style={styles.ctaText}>EXPLORE</Text>
             <Feather name="arrow-up-right" size={16} color={AfterhoursTheme.textDark} />
-          </View>
+          </ButonPrimary>
         </View>
-      </Pressable>
+      </View>
     </View>
   );
 }
