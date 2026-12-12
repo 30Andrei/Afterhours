@@ -11,9 +11,13 @@ export interface EventListCardProps {
   onPress: (eventId: string) => void
   /** The signed-in user already marked "I'm going" on this event. */
   going?: boolean
+  /** Optional line under the meta rows, e.g. how many points someone invested. */
+  text?: string
+  /** The user backed this event with points but then said they can't make it. */
+  notGoing?: boolean
 }
 
-export class EventListCard extends React.Component {
+export class EventListCard extends React.Component<EventListCardProps> {
   private handlePress = (): void => {
     const { event, onPress } = this.props
     onPress(event.id)
@@ -49,8 +53,10 @@ export class EventListCard extends React.Component {
   }
 
   render() {
-    const { event, going = false } = this.props
-    const accessibilityLabel = `View ${event.artist_name} at ${event.venue_name}${going ? ". You're going" : ''}`
+    const { event, going = false, notGoing = false } = this.props
+    const accessibilityLabel = `View ${event.artist_name} at ${event.venue_name}${
+      going ? ". You're going" : notGoing ? ". You're not going" : ''
+    }${this.props.text ? `. ${this.props.text}` : ''}`
 
     return (
       <Pressable
@@ -87,7 +93,7 @@ export class EventListCard extends React.Component {
             <View style={{display: "flex", flexDirection: "row", alignItems: "center", gap: 7}}>
               <Feather name="zap" size={13} color={AfterhoursTheme.lime} />
               <Text style={styles.profileBackingText}>{this.props.text}</Text>
-            </View> : ""
+            </View> : null
           }
 
           <View style={styles.pointsRow}>
@@ -96,6 +102,11 @@ export class EventListCard extends React.Component {
               <View style={styles.goingBadge}>
                 <Feather name="check" size={11} color={AfterhoursTheme.textPrimary} />
                 <Text style={styles.goingBadgeText}>I’M GOING</Text>
+              </View>
+            ) : notGoing ? (
+              <View style={styles.notGoingBadge}>
+                <Feather name="x" size={11} color="#FF8888" />
+                <Text style={styles.notGoingBadgeText}>NOT GOING</Text>
               </View>
             ) : (
               <Feather name="arrow-up-right" size={15} color={AfterhoursTheme.textSecondary} />
@@ -176,6 +187,23 @@ const styles = StyleSheet.create({
   },
   goingBadgeText: {
     color: AfterhoursTheme.textPrimary,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  notGoingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255, 136, 136, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 136, 136, 0.35)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  notGoingBadgeText: {
+    color: '#FF8888',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.5,

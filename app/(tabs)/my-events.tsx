@@ -26,6 +26,8 @@ export default function MyEventsScreen() {
   const sectionSwipe = useSectionSwipe(activeTab, setActiveTab)
   const [votedEvents, setVotedEvents] = useState<EventSummary[]>([])
   const [createdEvents, setCreatedEvents] = useState<EventSummary[]>([])
+  const [investedByEvent, setInvestedByEvent] = useState<ReadonlyMap<string, number>>(new Map())
+  const [goingIds, setGoingIds] = useState<ReadonlySet<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -47,15 +49,22 @@ export default function MyEventsScreen() {
     if (showLoading) setLoading(true)
     setError(null)
     try {
-      const [createdResult, votesResult] = await Promise.all([
+      const [createdResult, votesResult, rsvpsResult] = await Promise.all([
         supabase.from('events').select('id').eq('creator_id', userId),
-        supabase.from('event_votes').select('event_id').eq('user_id', userId),
+        supabase.from('event_votes').select('event_id, points_spent').eq('user_id', userId),
+        supabase.from('event_rsvps').select('event_id').eq('user_id', userId),
       ])
       if (createdResult.error) throw createdResult.error
       if (votesResult.error) throw votesResult.error
+      if (rsvpsResult.error) throw rsvpsResult.error
 
       const createdIds = (createdResult.data ?? []).map((row) => row.id)
       const votedIds = (votesResult.data ?? []).map((row) => row.event_id)
+      const nextInvested = new Map<string, number>()
+      for (const row of votesResult.data ?? []) {
+        nextInvested.set(row.event_id, (nextInvested.get(row.event_id) ?? 0) + (row.points_spent ?? 0))
+      }
+      const nextGoing = new Set((rsvpsResult.data ?? []).map((row) => row.event_id))
       const [nextCreatedEvents, nextVotedEvents] = await Promise.all([
         fetchEventSummariesByIds(createdIds),
         fetchEventSummariesByIds(votedIds),
@@ -64,6 +73,8 @@ export default function MyEventsScreen() {
       if (currentRequestId !== requestId.current) return
       setCreatedEvents(nextCreatedEvents)
       setVotedEvents(nextVotedEvents)
+      setInvestedByEvent(nextInvested)
+      setGoingIds(nextGoing)
     } catch (caught) {
       if (currentRequestId !== requestId.current) return
       console.error('[MyEventsScreen] Could not load events:', caught)
@@ -182,7 +193,12 @@ export default function MyEventsScreen() {
             ListEmptyComponent={emptyContent}
             renderItem={({ item }) => (
               <View style={styles.cardRow}>
-                <MyEventCard event={item} onPressDetails={handleOpenDetails} />
+                <MyEventCard
+                  event={item}
+                  onPressDetails={handleOpenDetails}
+                  investedPoints={activeTab === 'voted' ? investedByEvent.get(item.id) ?? 0 : undefined}
+                  going={goingIds.has(item.id)}
+                />
               </View>
             )}
           />
