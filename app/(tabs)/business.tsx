@@ -34,6 +34,7 @@ import { supabase } from '@/lib/supabase'
 import { LogoHeader } from "@/components/LogoHeader";
 
 type ThresholdFilter = 'eligible' | 'all'
+type DashboardTab = 'find' | 'hosting'
 
 export default function BusinessDashboardScreen() {
   const {
@@ -64,6 +65,9 @@ export default function BusinessDashboardScreen() {
   const [participantCountsLoading, setParticipantCountsLoading] = useState(false)
   const [participantCountsError, setParticipantCountsError] = useState<string | null>(null)
   const thresholdSaveLock = useRef(false)
+  const [tab, setTab] = useState<DashboardTab>('find')
+  const [hostedCount, setHostedCount] = useState(0)
+  const [thresholdOpen, setThresholdOpen] = useState(false)
 
   useEffect(() => {
     setSelectedBusinessThreshold(businessVoteThreshold)
@@ -178,7 +182,7 @@ export default function BusinessDashboardScreen() {
     [cityScopedEvents, participantCount]
   )
 
-  const cityBreakdown = useMemo(() => {
+  const readyByCity = useMemo(() => {
     return activityCities.map((city) => {
       const cityEvents = eventsInBusinessCities.filter((event) =>
         eventMatchesSelectedCities(event, [city])
@@ -307,7 +311,7 @@ export default function BusinessDashboardScreen() {
         </View>
         <View style={styles.phoneColumn}>
           <FlatList
-            data={displayedEvents}
+            data={tab === 'find' ? displayedEvents : []}
             keyExtractor={(item) => item.id}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.listContent}
@@ -320,11 +324,12 @@ export default function BusinessDashboardScreen() {
               <View style={styles.headerSection}>
                 <View style={styles.headerTopRow}>
                   <View style={styles.titleBlock}>
-                    <Text style={styles.title}>TOP EVENTS</Text>
-                    <Text style={styles.subtitle}>
-                      Demand from your activity cities · Participant threshold:{' '}
-                      {selectedBusinessThreshold}+ people
-                    </Text>
+                    <Text style={styles.title}>DASHBOARD</Text>
+                    {organizationName ? (
+                      <Text style={styles.subtitle} numberOfLines={1}>
+                        {organizationName}
+                      </Text>
+                    ) : null}
                   </View>
                   <Pressable
                     onPress={() => router.push('/notifications')}
@@ -337,191 +342,227 @@ export default function BusinessDashboardScreen() {
                     <Feather name="bell" size={20} color={AfterhoursTheme.textPrimary} />
                   </Pressable>
                 </View>
+
+                <View style={styles.tabTrack}>
+                  {(
+                    [
+                      { key: 'find', label: 'FIND EVENTS', icon: 'search' },
+                      {
+                        key: 'hosting',
+                        label: hostedCount > 0 ? `HOSTING (${hostedCount})` : 'HOSTING',
+                        icon: 'speaker',
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const active = tab === item.key
+                    return (
+                      <Pressable
+                        key={item.key}
+                        onPress={() => {
+                          if (active) return
+                          haptics.selection()
+                          setTab(item.key)
+                        }}
+                        style={[styles.tabButton, active && styles.tabButtonActive]}
+                        accessibilityRole="tab"
+                        accessibilityState={{ selected: active }}>
+                        <Feather
+                          name={item.icon}
+                          size={14}
+                          color={active ? AfterhoursTheme.textDark : AfterhoursTheme.textSecondary}
+                        />
+                        <Text style={[styles.tabText, active && styles.tabTextActive]}>{item.label}</Text>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+
                 {refreshError ? (
                   <Text style={styles.refreshError}>{refreshError}</Text>
                 ) : null}
-                {participantCountsError ? (
-                  <Text style={styles.refreshError}>
-                    Could not load participant counts: {participantCountsError}
-                  </Text>
-                ) : null}
-                <HostedEventsSection refreshKey={hostedRefreshKey} />
 
-                <View style={styles.thresholdCard}>
-                  <View style={styles.thresholdHeader}>
-                    <View style={styles.thresholdTitleWrap}>
-                      <Text style={styles.thresholdTitle}>MINIMUM PARTICIPANTS</Text>
-                      <Text style={styles.thresholdDescription}>
-                        Events that reach the threshold appear under “Above threshold”.
-                      </Text>
-                    </View>
-                    <Text style={styles.thresholdValue}>{selectedBusinessThreshold}</Text>
-                  </View>
-                  <BusinessThresholdSlider
-                    value={selectedBusinessThreshold}
-                    onValueChange={setSelectedBusinessThreshold}
-                    onCommit={handleSaveBusinessThreshold}
-                    disabled={thresholdSaving}
+                {/* Stays mounted so the HOSTING tab label always has its count. */}
+                <View style={tab !== 'hosting' && styles.hidden}>
+                  <HostedEventsSection
+                    refreshKey={hostedRefreshKey}
+                    onCountChange={setHostedCount}
+                    hideHeading
                   />
-                  {thresholdSaving ? (
-                    <Text style={styles.thresholdStatus}>Saving...</Text>
-                  ) : null}
-                  {thresholdError ? (
-                    <Text style={styles.thresholdError}>{thresholdError}</Text>
-                  ) : null}
                 </View>
 
-                {activityCities.length === 0 ? (
-                  <View style={styles.noCitiesCard}>
-                    <Text style={styles.noCitiesTitle}>NO CITY SELECTED</Text>
-                    <Text style={styles.noCitiesText}>
-                      Select the cities where you operate from your profile to see the top
-                      events in your area.
-                    </Text>
-                    <Pressable
-                      onPress={() => router.push('/(tabs)/profile')}
-                      style={styles.primaryButton}>
-                      <Text style={styles.primaryButtonText}>SELECT CITIES</Text>
-                    </Pressable>
-                  </View>
-                ) : (
+                {tab === 'find' ? (
                   <>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.cityChipsRow}>
-                      <Pressable
-                        onPress={() => setSelectedCity('ALL')}
-                        style={[
-                          styles.cityChip,
-                          selectedCity === 'ALL' && styles.cityChipActive,
-                        ]}>
-                        <Text
-                          style={[
-                            styles.cityChipText,
-                            selectedCity === 'ALL' && styles.cityChipTextActive,
-                          ]}>
-                          ALL ({activityCities.length})
-                        </Text>
-                      </Pressable>
-                      {activityCities.map((city) => {
-                        const active = selectedCity === city
-                        return (
-                          <Pressable
-                            key={city}
-                            onPress={() => setSelectedCity(city)}
-                            style={[styles.cityChip, active && styles.cityChipActive]}>
-                            <Feather
-                              name="map-pin"
-                              size={11}
-                              color={active ? AfterhoursTheme.textDark : AfterhoursTheme.lime}
-                            />
-                            <Text
-                              style={[styles.cityChipText, active && styles.cityChipTextActive]}>
-                              {city}
-                            </Text>
-                          </Pressable>
-                        )
-                      })}
-                    </ScrollView>
+                    {participantCountsError ? (
+                      <Text style={styles.refreshError}>
+                        Could not load participant counts: {participantCountsError}
+                      </Text>
+                    ) : null}
 
-                    <View style={styles.kpiRow}>
-                      <View style={[styles.kpiCard, styles.kpiCardHighlight]}>
-                        <Text style={styles.kpiLabelHighlight}>ABOVE THRESHOLD</Text>
-                        <Text style={styles.kpiValueHighlight}>{eligibleEvents.length}</Text>
-                        <Text style={styles.kpiHintHighlight}>
-                          {selectedBusinessThreshold}+ pts
+                    {activityCities.length === 0 ? (
+                      <View style={styles.noCitiesCard}>
+                        <Text style={styles.noCitiesTitle}>NO CITY SELECTED</Text>
+                        <Text style={styles.noCitiesText}>
+                          Select the cities where you operate from your profile to see the top
+                          events in your area.
                         </Text>
+                        <Pressable
+                          onPress={() => router.push('/(tabs)/profile')}
+                          style={styles.primaryButton}>
+                          <Text style={styles.primaryButtonText}>SELECT CITIES</Text>
+                        </Pressable>
                       </View>
-                      <View style={styles.kpiCard}>
-                        <Text style={styles.kpiLabel}>TOTAL PARTICIPANTS</Text>
-                        <Text style={styles.kpiValue}>{totalParticipants}</Text>
-                        <Text style={styles.kpiHint}>confirmed attendees</Text>
-                      </View>
-                      <View style={styles.kpiCard}>
-                        <Text style={styles.kpiLabel}>EVENTS</Text>
-                        <Text style={styles.kpiValue}>{cityScopedEvents.length}</Text>
-                        <Text style={styles.kpiHint}>in your cities</Text>
-                      </View>
-                    </View>
-
-                    {selectedCity === 'ALL' && cityBreakdown.length > 1 ? (
-                      <View style={styles.breakdownCard}>
-                        <Text style={styles.breakdownTitle}>DEMAND BY CITY</Text>
-                        {cityBreakdown.map((item) => (
-                          <View key={item.city} style={styles.breakdownRow}>
-                            <Text style={styles.breakdownCity}>{item.city}</Text>
-                            <Text style={styles.breakdownMeta}>
-                              {item.eligibleCount} above threshold · {item.totalCount} total ·{' '}
-                              {item.participantSum} people
-                            </Text>
+                    ) : (
+                      <>
+                        <View style={styles.kpiRow}>
+                          <View style={[styles.kpiCard, styles.kpiCardHighlight]}>
+                            <Text style={styles.kpiLabelHighlight}>READY TO CLAIM</Text>
+                            <Text style={styles.kpiValueHighlight}>{eligibleEvents.length}</Text>
                           </View>
-                        ))}
+                          <View style={styles.kpiCard}>
+                            <Text style={styles.kpiLabel}>PEOPLE GOING</Text>
+                            <Text style={styles.kpiValue}>{totalParticipants}</Text>
+                          </View>
+                          <View style={styles.kpiCard}>
+                            <Text style={styles.kpiLabel}>EVENTS</Text>
+                            <Text style={styles.kpiValue}>{cityScopedEvents.length}</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.thresholdCard}>
+                          <Pressable
+                            onPress={() => {
+                              haptics.selection()
+                              setThresholdOpen((current) => !current)
+                            }}
+                            style={styles.thresholdHeader}
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded: thresholdOpen }}>
+                            <View style={styles.thresholdTitleWrap}>
+                              <Text style={styles.thresholdTitle}>READY AT</Text>
+                              <Text style={styles.thresholdDescription}>
+                                People going before you can claim an event
+                              </Text>
+                            </View>
+                            <Text style={styles.thresholdValue}>{selectedBusinessThreshold}</Text>
+                            <Feather
+                              name={thresholdOpen ? 'chevron-up' : 'sliders'}
+                              size={16}
+                              color={AfterhoursTheme.lime}
+                            />
+                          </Pressable>
+                          {thresholdOpen ? (
+                            <BusinessThresholdSlider
+                              value={selectedBusinessThreshold}
+                              onValueChange={setSelectedBusinessThreshold}
+                              onCommit={handleSaveBusinessThreshold}
+                              disabled={thresholdSaving}
+                            />
+                          ) : null}
+                          {thresholdSaving ? (
+                            <Text style={styles.thresholdStatus}>Saving...</Text>
+                          ) : null}
+                          {thresholdError ? (
+                            <Text style={styles.thresholdError}>{thresholdError}</Text>
+                          ) : null}
+                        </View>
+
+                        {activityCities.length > 1 ? (
+                          <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={styles.cityChipsRow}>
+                            {[
+                              { key: 'ALL', label: 'ALL CITIES', ready: eligibleEvents.length },
+                              ...readyByCity.map((item) => ({
+                                key: item.city,
+                                label: item.city,
+                                ready: item.eligibleCount,
+                              })),
+                            ].map((chip) => {
+                              const active = selectedCity === chip.key
+                              return (
+                                <Pressable
+                                  key={chip.key}
+                                  onPress={() => {
+                                    haptics.selection()
+                                    setSelectedCity(chip.key)
+                                  }}
+                                  style={[styles.cityChip, active && styles.cityChipActive]}>
+                                  <Text style={[styles.cityChipText, active && styles.cityChipTextActive]}>
+                                    {chip.label}
+                                  </Text>
+                                  {chip.ready > 0 ? (
+                                    <View style={[styles.cityChipCount, active && styles.cityChipCountActive]}>
+                                      <Text
+                                        style={[
+                                          styles.cityChipCountText,
+                                          active && styles.cityChipCountTextActive,
+                                        ]}>
+                                        {chip.ready}
+                                      </Text>
+                                    </View>
+                                  ) : null}
+                                </Pressable>
+                              )
+                            })}
+                          </ScrollView>
+                        ) : null}
+
+                        <View style={styles.filterTrack}>
+                          {(
+                            [
+                              { key: 'eligible', label: `READY (${eligibleEvents.length})` },
+                              { key: 'all', label: `ALL (${cityScopedEvents.length})` },
+                            ] as const
+                          ).map((item) => {
+                            const active = thresholdFilter === item.key
+                            return (
+                              <Pressable
+                                key={item.key}
+                                onPress={() => {
+                                  haptics.selection()
+                                  setThresholdFilter(item.key)
+                                }}
+                                style={[styles.filterButton, active && styles.filterButtonActive]}>
+                                <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                                  {item.label}
+                                </Text>
+                              </Pressable>
+                            )
+                          })}
+                        </View>
+                      </>
+                    )}
+
+                    {loading || participantCountsLoading ? (
+                      <View style={styles.stateBox}>
+                        <ActivityIndicator color={AfterhoursTheme.lime} />
                       </View>
                     ) : null}
 
-                    <View style={styles.filterTrack}>
-                      <Pressable
-                        onPress={() => {
-                        haptics.selection()
-                        setThresholdFilter('eligible')
-                      }}
-                        style={[
-                          styles.filterButton,
-                          thresholdFilter === 'eligible' && styles.filterButtonActive,
-                        ]}>
-                        <Text
-                          style={[
-                            styles.filterText,
-                            thresholdFilter === 'eligible' && styles.filterTextActive,
-                          ]}>
-                          ABOVE THRESHOLD ({eligibleEvents.length})
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => {
-                        haptics.selection()
-                        setThresholdFilter('all')
-                      }}
-                        style={[
-                          styles.filterButton,
-                          thresholdFilter === 'all' && styles.filterButtonActive,
-                        ]}>
-                        <Text
-                          style={[
-                            styles.filterText,
-                            thresholdFilter === 'all' && styles.filterTextActive,
-                          ]}>
-                          ALL IN YOUR CITIES ({cityScopedEvents.length})
-                        </Text>
-                      </Pressable>
-                    </View>
+                    {!loading && error ? (
+                      <View style={styles.stateBox}>
+                        <Text style={styles.stateText}>Could not load events: {error}</Text>
+                        <Pressable onPress={() => void reload()}>
+                          <Text style={styles.retryText}>RETRY</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
                   </>
-                )}
-
-                {loading || participantCountsLoading ? (
-                  <View style={styles.stateBox}>
-                    <ActivityIndicator color={AfterhoursTheme.lime} />
-                  </View>
-                ) : null}
-
-                {!loading && error ? (
-                  <View style={styles.stateBox}>
-                    <Text style={styles.stateText}>Could not load events: {error}</Text>
-                    <Pressable onPress={() => void reload()}>
-                      <Text style={styles.retryText}>RETRY</Text>
-                    </Pressable>
-                  </View>
                 ) : null}
               </View>
             }
             ListEmptyComponent={
-              !loading && !participantCountsLoading && !error && activityCities.length > 0 ? (
+              tab === 'find' &&
+              !loading &&
+              !participantCountsLoading &&
+              !error &&
+              activityCities.length > 0 ? (
                 <View style={styles.stateBox}>
                   <Text style={styles.stateText}>
                     {thresholdFilter === 'eligible'
-                      ? `No event in your selected cities has reached the ${selectedBusinessThreshold}-participant threshold yet.`
-                      : 'There are no upcoming events in your selected cities yet.'}
+                      ? `Nothing has reached ${selectedBusinessThreshold} people yet.`
+                      : 'There are no upcoming events in your cities yet.'}
                   </Text>
                   {thresholdFilter === 'eligible' && cityScopedEvents.length > 0 ? (
                     <Pressable
@@ -531,7 +572,7 @@ export default function BusinessDashboardScreen() {
                       }}
                       style={styles.secondaryAction}>
                       <Text style={styles.secondaryActionText}>
-                        VIEW ALL ({cityScopedEvents.length})
+                        SEE ALL ({cityScopedEvents.length})
                       </Text>
                     </Pressable>
                   ) : null}
@@ -879,7 +920,42 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginTop: 4,
   },
-  cityChipsRow: { gap: 8, paddingBottom: 14 },
+  hidden: { display: 'none' },
+  tabTrack: {
+    flexDirection: 'row',
+    gap: 6,
+    padding: 4,
+    marginBottom: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: AfterhoursTheme.surface,
+  },
+  tabButton: {
+    flex: 1,
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 10,
+  },
+  tabButtonActive: { backgroundColor: AfterhoursTheme.lime },
+  tabText: { color: AfterhoursTheme.textSecondary, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
+  tabTextActive: { color: AfterhoursTheme.textDark },
+  cityChipCount: {
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(212,255,0,0.16)',
+  },
+  cityChipCountActive: { backgroundColor: AfterhoursTheme.textDark },
+  cityChipCountText: { color: AfterhoursTheme.lime, fontSize: 10, fontWeight: '900' },
+  cityChipCountTextActive: { color: AfterhoursTheme.lime },
+  cityChipsRow: { gap: 8, paddingBottom: 12 },
   cityChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -905,7 +981,7 @@ const styles = StyleSheet.create({
     color: AfterhoursTheme.textDark,
     fontWeight: '900',
   },
-  kpiRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  kpiRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   kpiCard: {
     flex: 1,
     backgroundColor: AfterhoursTheme.surface,

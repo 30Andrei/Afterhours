@@ -28,13 +28,17 @@ import { AnimatedCounter } from '@/components/AnimatedCounter'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ReportSheet } from '@/components/events/ReportSheet'
 import { ClaimEventSheet } from '@/components/business/ClaimEventSheet'
+import { DropRequestSheet } from '@/components/business/DropRequestSheet'
 import {
   claimEventWithDetails,
   fetchEventHosting,
+  fetchMyHostedEvents,
   formatHostedDate,
+  requestClaimDrop,
   saveClaimDetails,
   updateHostedEvent,
   TICKETS_TBA_LABEL,
+  type DropStatus,
   type EventHosting,
   type HostedEventDetails,
 } from '@/lib/hosting'
@@ -135,6 +139,11 @@ export default function EventDetailsScreen() {
   // The claim-window card waits for this so it never flashes on events a venue already claimed.
   const [hostingLoaded, setHostingLoaded] = useState(false)
   const [claimSheet, setClaimSheet] = useState<'claim' | 'edit' | null>(null)
+  // Host only: state of a "can't host it" request, and its sheet.
+  const [dropStatus, setDropStatus] = useState<DropStatus | null>(null)
+  const [dropOpen, setDropOpen] = useState(false)
+  // Business view: the full demand breakdown is folded away by default.
+  const [showDemand, setShowDemand] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
   const [reported, setReported] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -362,6 +371,28 @@ export default function EventDetailsScreen() {
   const viewerId = session?.user.id ?? null
   const isHost = !!hosting && !!viewerId && hosting.business_id === viewerId
 
+  const loadDropStatus = useCallback(async () => {
+    if (!eventId) return
+    try {
+      const mine = await fetchMyHostedEvents()
+      setDropStatus(mine.find((row) => row.event_id === eventId)?.drop_status ?? null)
+    } catch (caught) {
+      console.error('[EventDetails] Could not load drop request status:', caught)
+    }
+  }, [eventId])
+
+  useEffect(() => {
+    if (isHost) void loadDropStatus()
+    else setDropStatus(null)
+  }, [isHost, loadDropStatus])
+
+  const submitDropRequest = async (reason: string) => {
+    if (!event) return
+    await requestClaimDrop(event.id, reason)
+    setDropStatus('pending')
+    showSuccessToast('Request sent. An admin will review it.')
+  }
+
   const loadHosting = useCallback(async () => {
     if (!eventId) return
     try {
@@ -581,13 +612,6 @@ export default function EventDetailsScreen() {
       if (wasGoing) {
         showSuccessToast('Your plans are updated.')
       } else {
-        void supabase
-          .rpc('notify_businesses_on_event_threshold', { p_event_id: event.id })
-          .then(({ error: notifyError }) => {
-            if (notifyError) {
-              console.warn('[EventDetails] Business threshold notification check:', notifyError.message)
-            }
-          })
         goingEntrance.setValue(0)
         Animated.spring(goingEntrance, {
           toValue: 1,
@@ -806,6 +830,7 @@ export default function EventDetailsScreen() {
   }
 
   const eventExpired = event ? isExpiredEvent(event) : false
+  const interestedCount = demandSummary?.total_rsvps ?? 0
   const eventOpen = event ? Date.parse(event.event_at) > Date.now() && !eventExpired : false
   const showClaimWindow =
     !!event && !event.scheduled && hostingLoaded && !hosting && eventOpen
@@ -1154,51 +1179,30 @@ export default function EventDetailsScreen() {
                   </View>
                 ) : null}
 
-                    {isBusiness && !event.scheduled ? (
-                      <Pressable
-                        onPress={() => {
-                          haptics.selection()
-                          router.push({ pathname: '/event-analytics/[id]', params: { id: event.id } })
-                        }}
-                        style={({ pressed }) => [styles.analyticsButton, pressed && styles.pressedSoft]}>
-                        <Feather name="bar-chart-2" size={16} color={AfterhoursTheme.lime} />
-                        <Text style={styles.analyticsButtonText}>VIEW ANALYTICS</Text>
-                        <Feather name="chevron-right" size={16} color={AfterhoursTheme.textSecondary} />
-                      </Pressable>
-                    ) : null}
-
                     {hosting ? (
-                      <View style={styles.hostCard}>
-                        <View style={styles.hostTopRow}>
-                          <Pressable
-                            onPress={() =>
-                              router.push({ pathname: '/profile/[id]', params: { id: hosting.business_id } })
-                            }
-                            style={styles.hostIdentity}>
-                            <View style={styles.hostIcon}>
-                              <Feather name="speaker" size={16} color={AfterhoursTheme.textDark} />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.hostEyebrow}>HOSTED BY</Text>
-                              <Text style={styles.hostName} numberOfLines={1}>
-                                {hosting.organization_name}
-                              </Text>
-                            </View>
-                          </Pressable>
-                          {isHost ? (
-                            <Pressable
-                              onPress={() => {
-                                haptics.light()
-                                setClaimSheet('edit')
-                              }}
-                              style={({ pressed }) => [styles.hostEdit, pressed && styles.pressedSoft]}
-                              accessibilityRole="button"
-                              accessibilityLabel="Edit event details">
-                              <Feather name="edit-3" size={13} color={AfterhoursTheme.lime} />
-                              <Text style={styles.hostEditText}>EDIT</Text>
-                            </Pressable>
-                          ) : null}
-                        </View>
+                      <View style={[styles.hostCard, isHost && styles.hostCardMine]}>
+                        {isHost ? (
+                          <View style={styles.hostingBanner}>
+                            <Feather name="check-circle" size={14} color={AfterhoursTheme.textDark} />
+                            <Text style={styles.hostingBannerText}>YOU’RE HOSTING THIS</Text>
+                          </View>
+                        ) : null}
+
+                        <Pressable
+                          onPress={() =>
+                            router.push({ pathname: '/profile/[id]', params: { id: hosting.business_id } })
+                          }
+                          style={styles.hostIdentity}>
+                          <View style={styles.hostIcon}>
+                            <Feather name="speaker" size={16} color={AfterhoursTheme.textDark} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.hostEyebrow}>HOSTED BY</Text>
+                            <Text style={styles.hostName} numberOfLines={1}>
+                              {hosting.organization_name}
+                            </Text>
+                          </View>
+                        </Pressable>
 
                         <View style={styles.hostRow}>
                           <Feather
@@ -1210,6 +1214,21 @@ export default function EventDetailsScreen() {
                             {formatHostedDate(hosting.hosted_at)}
                           </Text>
                         </View>
+
+                        {isHost ? (
+                          <View style={styles.hostRow}>
+                            <Feather
+                              name={hosting.ticket_url ? 'tag' : 'clock'}
+                              size={15}
+                              color={hosting.ticket_url ? AfterhoursTheme.lime : '#FFC94D'}
+                            />
+                            <Text
+                              style={[styles.hostRowText, !hosting.ticket_url && styles.hostTba]}
+                              numberOfLines={1}>
+                              {hosting.ticket_url ?? TICKETS_TBA_LABEL}
+                            </Text>
+                          </View>
+                        ) : null}
 
                         {!isBusiness && hosting.ticket_url ? (
                           <Pressable
@@ -1226,6 +1245,50 @@ export default function EventDetailsScreen() {
                           <View style={styles.hostTicketsTba}>
                             <Feather name="clock" size={15} color="#FFC94D" />
                             <Text style={styles.hostTicketsTbaText}>{TICKETS_TBA_LABEL}</Text>
+                          </View>
+                        ) : null}
+
+                        {isHost && dropStatus === 'pending' ? (
+                          <View style={styles.dropStatusPill}>
+                            <Feather name="clock" size={12} color="#FFC94D" />
+                            <Text style={styles.dropStatusText}>DROP REQUEST WAITING FOR AN ADMIN</Text>
+                          </View>
+                        ) : isHost && dropStatus === 'rejected' ? (
+                          <View style={[styles.dropStatusPill, styles.dropStatusDeclined]}>
+                            <Feather name="x-circle" size={12} color="#FF8888" />
+                            <Text style={[styles.dropStatusText, { color: '#FF8888' }]}>
+                              DROP DECLINED · YOU’RE STILL HOSTING
+                            </Text>
+                          </View>
+                        ) : null}
+
+                        {isHost && Date.parse(hosting.hosted_at ?? event.event_at) > Date.now() ? (
+                          <View style={styles.hostActions}>
+                            <Pressable
+                              onPress={() => {
+                                haptics.light()
+                                setClaimSheet('edit')
+                              }}
+                              style={({ pressed }) => [styles.hostActionPrimary, pressed && styles.pressedSoft]}
+                              accessibilityRole="button"
+                              accessibilityLabel="Edit event details">
+                              <Feather name="edit-3" size={14} color={AfterhoursTheme.textDark} />
+                              <Text style={styles.hostActionPrimaryText}>
+                                {hosting.hosted_at && hosting.ticket_url ? 'EDIT DETAILS' : 'ADD DATE & TICKETS'}
+                              </Text>
+                            </Pressable>
+                            {dropStatus !== 'pending' ? (
+                              <Pressable
+                                onPress={() => {
+                                  haptics.light()
+                                  setDropOpen(true)
+                                }}
+                                style={({ pressed }) => [styles.hostActionGhost, pressed && styles.pressedSoft]}
+                                accessibilityRole="button"
+                                accessibilityLabel="Ask an admin to drop this event">
+                                <Text style={styles.hostActionGhostText}>CAN’T HOST IT</Text>
+                              </Pressable>
+                            ) : null}
                           </View>
                         ) : null}
                       </View>
@@ -1312,53 +1375,111 @@ export default function EventDetailsScreen() {
                     ) : isBusiness ? (
                       <View style={styles.actionCard}>
                         <View style={styles.businessHeaderRow}>
-                          <Text style={[styles.actionTitle, styles.businessHeaderTitle]}>
-                            BUSINESS ORGANIZER VIEW
-                          </Text>
-                          <View
-                            style={[
-                              styles.thresholdPill,
-                              (demandSummary?.total_rsvps ?? 0) >= businessVoteThreshold
-                                ? styles.thresholdPillReady
-                                : styles.thresholdPillPending,
-                            ]}>
-                            <Text
+                          <Text style={[styles.actionTitle, styles.businessHeaderTitle]}>ORGANIZER VIEW</Text>
+                          {interestedCount >= businessVoteThreshold ? (
+                            <View style={[styles.thresholdPill, styles.thresholdPillReady]}>
+                              <Text style={[styles.thresholdPillText, styles.thresholdPillTextReady]}>
+                                THRESHOLD MET
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        <View>
+                          <View style={styles.bizStatRow}>
+                            <Text style={styles.bizStatValue}>{interestedCount}</Text>
+                            <Text style={styles.bizStatUnit}>/ {businessVoteThreshold} PEOPLE GOING</Text>
+                          </View>
+                          <View style={styles.bizProgressTrack}>
+                            <View
                               style={[
-                                styles.thresholdPillText,
-                                (demandSummary?.total_rsvps ?? 0) >= businessVoteThreshold
-                                  ? styles.thresholdPillTextReady
-                                  : styles.thresholdPillTextPending,
-                              ]}>
-                              {(demandSummary?.total_rsvps ?? 0) >= businessVoteThreshold
-                                ? 'THRESHOLD MET'
-                                : `${demandSummary?.total_rsvps ?? 0}/${businessVoteThreshold} PEOPLE`}
+                                styles.bizProgressFill,
+                                {
+                                  width: `${Math.min(100, Math.round((interestedCount / Math.max(1, businessVoteThreshold)) * 100))}%`,
+                                },
+                              ]}
+                            />
+                          </View>
+                          <View style={styles.bizCityRow}>
+                            <Feather name="map-pin" size={12} color={AfterhoursTheme.textSecondary} />
+                            <Text style={styles.bizCityText} numberOfLines={1}>
+                              {resolveEventCity(event) ?? 'City not detected'}
+                              {activityCities.length > 0
+                                ? eventMatchesSelectedCities(event, activityCities)
+                                  ? ' · in your area'
+                                  : ' · outside your cities'
+                                : ''}
                             </Text>
                           </View>
                         </View>
 
-                        <Text style={styles.actionHint}>
-                          {resolveEventCity(event)
-                            ? `Detected city: ${resolveEventCity(event)}`
-                            : 'City could not be detected automatically'}
-                          {activityCities.length > 0
-                            ? eventMatchesSelectedCities(event, activityCities)
-                              ? ' · In your activity area'
-                              : ' · Outside your selected cities'
-                            : ''}
-                        </Text>
+                        {demandSummary?.claimed_by_me || claimedLocally || isHost ? null : demandSummary?.claimed_org_name ? (
+                          <Text style={styles.actionHint}>
+                            Already claimed by {demandSummary.claimed_org_name}.
+                          </Text>
+                        ) : interestedCount >= businessVoteThreshold ? (
+                          <Pressable
+                            disabled={busy}
+                            onPress={handleClaimOrganization}
+                            style={[styles.primaryButton, busy && styles.disabled]}>
+                            {busy ? (
+                              <ActivityIndicator color={AfterhoursTheme.textDark} />
+                            ) : (
+                              <Text style={styles.primaryButtonText}>CLAIM ORGANIZING RIGHTS</Text>
+                            )}
+                          </Pressable>
+                        ) : (
+                          <Text style={styles.actionHint}>
+                            You can claim it once {businessVoteThreshold} people are going.
+                          </Text>
+                        )}
 
-                        {demandSummary ? (
+                        <View style={styles.bizTools}>
+                          <Pressable
+                            onPress={() => {
+                              haptics.selection()
+                              setShowDemand((current) => !current)
+                            }}
+                            disabled={!demandSummary}
+                            style={({ pressed }) => [
+                              styles.bizTool,
+                              showDemand && styles.bizToolActive,
+                              !demandSummary && styles.disabled,
+                              pressed && styles.pressedSoft,
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded: showDemand }}>
+                            <Feather
+                              name="users"
+                              size={14}
+                              color={showDemand ? AfterhoursTheme.textDark : AfterhoursTheme.lime}
+                            />
+                            <Text style={[styles.bizToolText, showDemand && styles.bizToolTextActive]}>
+                              CROWD DETAILS
+                            </Text>
+                            <Feather
+                              name={showDemand ? 'chevron-up' : 'chevron-down'}
+                              size={14}
+                              color={showDemand ? AfterhoursTheme.textDark : AfterhoursTheme.textSecondary}
+                            />
+                          </Pressable>
+                          {!event.scheduled ? (
+                            <Pressable
+                              onPress={() => {
+                                haptics.selection()
+                                router.push({ pathname: '/event-analytics/[id]', params: { id: event.id } })
+                              }}
+                              style={({ pressed }) => [styles.bizTool, pressed && styles.pressedSoft]}
+                              accessibilityRole="button">
+                              <Feather name="bar-chart-2" size={14} color={AfterhoursTheme.lime} />
+                              <Text style={styles.bizToolText}>ANALYTICS</Text>
+                              <Feather name="arrow-up-right" size={14} color={AfterhoursTheme.textSecondary} />
+                            </Pressable>
+                          ) : null}
+                        </View>
+
+                        {showDemand && demandSummary ? (
                           <View style={styles.demandBox}>
-                            <View style={styles.demandHero}>
-                              <Text style={styles.demandHeroLabel}>INTERESTED ATTENDEES</Text>
-                              <Text style={styles.demandHeroValue}>
-                                {demandSummary.total_rsvps}
-                              </Text>
-                              <Text style={styles.demandHeroHint}>
-                                People who joined this event
-                              </Text>
-                            </View>
-
                             <DemandSection title="EXPECTED SPEND" subtitle="Budget selected by attendees">
                               {budgetOptions.map((option) => (
                                 <DemandProgressRow
@@ -1501,35 +1622,6 @@ export default function EventDetailsScreen() {
                             </DemandSection>
                           </View>
                         ) : null}
-
-                        {demandSummary?.claimed_by_me || claimedLocally ? (
-                          <View style={styles.claimedBanner}>
-                            <Feather name="check-circle" size={16} color={AfterhoursTheme.lime} />
-                            <Text style={styles.claimedText}>
-                              Claimed by your organization
-                            </Text>
-                          </View>
-                        ) : demandSummary?.claimed_org_name ? (
-                          <Text style={styles.actionHint}>
-                            Already claimed by: {demandSummary.claimed_org_name}
-                          </Text>
-                        ) : (demandSummary?.total_rsvps ?? 0) >= businessVoteThreshold ? (
-                          <Pressable
-                            disabled={busy}
-                            onPress={handleClaimOrganization}
-                            style={[styles.primaryButton, busy && styles.disabled]}>
-                            {busy ? (
-                              <ActivityIndicator color={AfterhoursTheme.textDark} />
-                            ) : (
-                              <Text style={styles.primaryButtonText}>CLAIM ORGANIZING RIGHTS</Text>
-                            )}
-                          </Pressable>
-                        ) : (
-                          <Text style={styles.actionHint}>
-                            This event can be claimed once it reaches{' '}
-                            {businessVoteThreshold} participants.
-                          </Text>
-                        )}
                       </View>
                     ) : !session ? (
                       <View style={styles.actionCard}>
@@ -1799,6 +1891,15 @@ export default function EventDetailsScreen() {
           />
         ) : null}
 
+        {event && isHost ? (
+          <DropRequestSheet
+            visible={dropOpen}
+            eventName={event.artist_name}
+            onSubmit={submitDropRequest}
+            onClose={() => setDropOpen(false)}
+          />
+        ) : null}
+
         <ConfirmDialog
           visible={deleteOpen}
           icon="trash-2"
@@ -2009,6 +2110,87 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: AfterhoursTheme.lime,
   },
+  hostCardMine: { borderColor: AfterhoursTheme.lime, borderWidth: 1.5 },
+  hostingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  hostingBannerText: { color: AfterhoursTheme.textDark, fontSize: 11, fontWeight: '900', letterSpacing: 0.9 },
+  hostActions: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  hostActionPrimary: {
+    flex: 1,
+    height: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    borderRadius: 12,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  hostActionPrimaryText: { color: AfterhoursTheme.textDark, fontSize: 12, fontWeight: '900', letterSpacing: 0.6 },
+  hostActionGhost: {
+    height: 44,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,136,136,0.45)',
+  },
+  hostActionGhostText: { color: '#FF8888', fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
+  dropStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,201,77,0.12)',
+  },
+  dropStatusDeclined: { backgroundColor: 'rgba(255,136,136,0.12)' },
+  dropStatusText: { color: '#FFC94D', fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
+  bizStatRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  bizStatValue: {
+    color: AfterhoursTheme.lime,
+    fontSize: 34,
+    fontWeight: '900',
+    letterSpacing: -0.8,
+    fontVariant: ['tabular-nums'],
+  },
+  bizStatUnit: { color: AfterhoursTheme.textSecondary, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
+  bizProgressTrack: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+    overflow: 'hidden',
+    marginTop: 8,
+  },
+  bizProgressFill: { height: '100%', borderRadius: 999, backgroundColor: AfterhoursTheme.lime },
+  bizCityRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
+  bizCityText: { flex: 1, color: AfterhoursTheme.textSecondary, fontSize: 12, fontWeight: '600' },
+  bizTools: { flexDirection: 'row', gap: 8 },
+  bizTool: {
+    flex: 1,
+    height: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: '#111111',
+  },
+  bizToolActive: { backgroundColor: AfterhoursTheme.lime, borderColor: AfterhoursTheme.lime },
+  bizToolText: { color: AfterhoursTheme.textPrimary, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
+  bizToolTextActive: { color: AfterhoursTheme.textDark },
   hostEyebrow: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
   hostName: { color: AfterhoursTheme.textPrimary, fontSize: 17, fontWeight: '900', marginTop: 1 },
   hostEdit: {

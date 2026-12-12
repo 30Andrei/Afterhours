@@ -24,7 +24,16 @@ type HostedRow = MyHostedEvent & { event: EventSummary }
 type DroppedRow = { request_id: string; event_id: string; reviewed_at: string; name: string }
 
 /** Business dashboard: the events you host, their details and drop requests. */
-export function HostedEventsSection({ refreshKey }: { refreshKey: number }) {
+export function HostedEventsSection({
+  refreshKey,
+  onCountChange,
+  hideHeading = false,
+}: {
+  refreshKey: number
+  /** Number of events currently hosted, e.g. for a tab label. */
+  onCountChange?: (count: number) => void
+  hideHeading?: boolean
+}) {
   const [rows, setRows] = useState<HostedRow[]>([])
   const [dropped, setDropped] = useState<DroppedRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -89,6 +98,10 @@ export function HostedEventsSection({ refreshKey }: { refreshKey: number }) {
     void load()
   }, [load, refreshKey])
 
+  useEffect(() => {
+    onCountChange?.(rows.length)
+  }, [onCountChange, rows.length])
+
   useFocusEffect(
     useCallback(() => {
       void load()
@@ -97,10 +110,12 @@ export function HostedEventsSection({ refreshKey }: { refreshKey: number }) {
 
   return (
     <View style={styles.section}>
-      <View style={styles.headingRow}>
-        <Text style={styles.heading}>YOUR EVENTS</Text>
-        <Text style={styles.headingCount}>{rows.length}</Text>
-      </View>
+      {!hideHeading ? (
+        <View style={styles.headingRow}>
+          <Text style={styles.heading}>YOUR EVENTS</Text>
+          <Text style={styles.headingCount}>{rows.length}</Text>
+        </View>
+      ) : null}
 
       {notice ? (
         <Pressable onPress={() => setNotice(null)} style={styles.notice}>
@@ -115,7 +130,7 @@ export function HostedEventsSection({ refreshKey }: { refreshKey: number }) {
         <Text style={styles.error}>{error}</Text>
       ) : rows.length === 0 ? (
         <Text style={styles.empty}>
-          You haven’t claimed an event yet. Events that pass your threshold show up below.
+          You aren’t hosting anything yet. Claim an event from Find events once it passes your threshold.
         </Text>
       ) : (
         rows.map((row) => {
