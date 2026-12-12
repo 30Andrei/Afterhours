@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AfterhoursTheme } from '@/constants/Colors';
+import { haptics } from '@/lib/haptics';
 
 export type MyEventsTabKey = 'voted' | 'created';
 
@@ -28,7 +29,10 @@ export function SegmentedTabs({
   return (
     <View style={styles.track}>
       <Pressable
-        onPress={() => onChangeTab('voted')}
+        onPress={() => {
+          if (!isVotedActive) haptics.selection();
+          onChangeTab('voted');
+        }}
         style={[styles.tabButton, isVotedActive && styles.tabButtonActive]}
         accessibilityRole="tab"
         accessibilityState={{ selected: isVotedActive }}>
@@ -45,7 +49,10 @@ export function SegmentedTabs({
       </Pressable>
 
       <Pressable
-        onPress={() => onChangeTab('created')}
+        onPress={() => {
+          if (!isCreatedActive) haptics.selection();
+          onChangeTab('created');
+        }}
         style={[styles.tabButton, isCreatedActive && styles.tabButtonActive]}
         accessibilityRole="tab"
         accessibilityState={{ selected: isCreatedActive }}>

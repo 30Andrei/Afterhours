@@ -1,11 +1,12 @@
 import { Feather } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import React, { useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
   Image,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,10 +22,14 @@ import { useAllUpcomingEvents } from '@/hooks/usePopularEvents'
 import { useAuth } from '@/lib/auth-context'
 import { eventMatchesSelectedCities, resolveEventCity } from '@/lib/cities'
 import {
-  BUSINESS_VOTE_THRESHOLD,
+  BUSINESS_VOTE_THRESHOLD_MAX,
+  BUSINESS_VOTE_THRESHOLD_MIN,
+  BUSINESS_VOTE_THRESHOLD_STEP,
   formatEventDate,
   type EventSummary,
 } from '@/lib/events'
+import { haptics } from '@/lib/haptics'
+import { supabase } from '@/lib/supabase'
 
 type ThresholdFilter = 'eligible' | 'all'
 
@@ -35,6 +40,7 @@ export default function BusinessDashboardScreen() {
     isBusiness,
     organizationName,
     activityCities,
+    businessVoteThreshold,
     isLoading: authLoading,
     refreshProfile,
   } = useAuth()
@@ -44,6 +50,14 @@ export default function BusinessDashboardScreen() {
   const [thresholdFilter, setThresholdFilter] = useState<ThresholdFilter>('eligible')
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string | null>(null)
+  const [selectedBusinessThreshold, setSelectedBusinessThreshold] = useState(businessVoteThreshold)
+  const [thresholdSaving, setThresholdSaving] = useState(false)
+  const [thresholdError, setThresholdError] = useState<string | null>(null)
+  const thresholdSaveLock = useRef(false)
+
+  useEffect(() => {
+    setSelectedBusinessThreshold(businessVoteThreshold)
+  }, [businessVoteThreshold])
 
   const handleRefresh = async () => {
     if (refreshing) return
@@ -84,8 +98,8 @@ export default function BusinessDashboardScreen() {
   }, [activeCityFilterList, eventsInBusinessCities])
 
   const eligibleEvents = useMemo(
-    () => cityScopedEvents.filter((event) => event.total_points >= BUSINESS_VOTE_THRESHOLD),
-    [cityScopedEvents]
+    () => cityScopedEvents.filter((event) => event.total_points >= selectedBusinessThreshold),
+    [cityScopedEvents, selectedBusinessThreshold]
   )
 
   const displayedEvents = useMemo(() => {
@@ -104,7 +118,7 @@ export default function BusinessDashboardScreen() {
         eventMatchesSelectedCities(event, [city])
       )
       const eligibleCount = cityEvents.filter(
-        (event) => event.total_points >= BUSINESS_VOTE_THRESHOLD
+        (event) => event.total_points >= selectedBusinessThreshold
       ).length
       const pointsSum = cityEvents.reduce((sum, event) => sum + event.total_points, 0)
       return {
@@ -114,7 +128,29 @@ export default function BusinessDashboardScreen() {
         pointsSum,
       }
     })
-  }, [activityCities, eventsInBusinessCities])
+  }, [activityCities, eventsInBusinessCities, selectedBusinessThreshold])
+
+  const handleSaveBusinessThreshold = useCallback(async (value: number) => {
+    if (thresholdSaveLock.current) return
+    thresholdSaveLock.current = true
+    setThresholdSaving(true)
+    setThresholdError(null)
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({
+        data: { business_vote_threshold: value },
+      })
+      if (updateError) throw updateError
+    } catch (caught) {
+      haptics.error()
+      setSelectedBusinessThreshold(businessVoteThreshold)
+      setThresholdError(
+        caught instanceof Error ? caught.message : 'Nu s-a putut salva pragul de voturi.'
+      )
+    } finally {
+      thresholdSaveLock.current = false
+      setThresholdSaving(false)
+    }
+  }, [businessVoteThreshold])
 
   const openEvent = (eventId: string) => {
     router.push({ pathname: '/event/[id]', params: { id: eventId } })
@@ -189,7 +225,7 @@ export default function BusinessDashboardScreen() {
                     <Text style={styles.title}>TOP EVENIMENTE</Text>
                     <Text style={styles.subtitle}>
                       Cerere din orașele tale de activitate · Prag organizare:{' '}
-                      {BUSINESS_VOTE_THRESHOLD}+ puncte
+                      {selectedBusinessThreshold}+ puncte
                     </Text>
                   </View>
                   <Pressable
@@ -206,6 +242,37 @@ export default function BusinessDashboardScreen() {
                 {refreshError ? (
                   <Text style={styles.refreshError}>{refreshError}</Text>
                 ) : null}
+                <View style={styles.thresholdCard}>
+                  <View style={styles.thresholdHeader}>
+                    <View style={styles.thresholdTitleWrap}>
+                      <Text style={styles.thresholdTitle}>PRAG MINIM DE VOTURI</Text>
+                      <Text style={styles.thresholdDescription}>
+                        Evenimentele care ating pragul apar la „Peste prag”.
+                      </Text>
+                    </View>
+                    <Text style={styles.thresholdValue}>{selectedBusinessThreshold}</Text>
+                  </View>
+                  <BusinessThresholdSlider
+                    value={selectedBusinessThreshold}
+                    onValueChange={setSelectedBusinessThreshold}
+                    onCommit={handleSaveBusinessThreshold}
+                    disabled={thresholdSaving}
+                  />
+                  <View style={styles.thresholdRange}>
+                    <Text style={styles.thresholdRangeText}>
+                      {BUSINESS_VOTE_THRESHOLD_MIN} PCT
+                    </Text>
+                    <Text style={styles.thresholdRangeText}>
+                      {BUSINESS_VOTE_THRESHOLD_MAX} PCT
+                    </Text>
+                  </View>
+                  {thresholdSaving ? (
+                    <Text style={styles.thresholdStatus}>Se salvează...</Text>
+                  ) : null}
+                  {thresholdError ? (
+                    <Text style={styles.thresholdError}>{thresholdError}</Text>
+                  ) : null}
+                </View>
 
                 {activityCities.length === 0 ? (
                   <View style={styles.noCitiesCard}>
@@ -265,7 +332,9 @@ export default function BusinessDashboardScreen() {
                       <View style={[styles.kpiCard, styles.kpiCardHighlight]}>
                         <Text style={styles.kpiLabelHighlight}>PESTE PRAG</Text>
                         <Text style={styles.kpiValueHighlight}>{eligibleEvents.length}</Text>
-                        <Text style={styles.kpiHintHighlight}>{BUSINESS_VOTE_THRESHOLD}+ pct</Text>
+                        <Text style={styles.kpiHintHighlight}>
+                          {selectedBusinessThreshold}+ pct
+                        </Text>
                       </View>
                       <View style={styles.kpiCard}>
                         <Text style={styles.kpiLabel}>TOTAL PUNCTE</Text>
@@ -296,7 +365,10 @@ export default function BusinessDashboardScreen() {
 
                     <View style={styles.filterTrack}>
                       <Pressable
-                        onPress={() => setThresholdFilter('eligible')}
+                        onPress={() => {
+                        haptics.selection()
+                        setThresholdFilter('eligible')
+                      }}
                         style={[
                           styles.filterButton,
                           thresholdFilter === 'eligible' && styles.filterButtonActive,
@@ -310,7 +382,10 @@ export default function BusinessDashboardScreen() {
                         </Text>
                       </Pressable>
                       <Pressable
-                        onPress={() => setThresholdFilter('all')}
+                        onPress={() => {
+                        haptics.selection()
+                        setThresholdFilter('all')
+                      }}
                         style={[
                           styles.filterButton,
                           thresholdFilter === 'all' && styles.filterButtonActive,
@@ -348,12 +423,15 @@ export default function BusinessDashboardScreen() {
                 <View style={styles.stateBox}>
                   <Text style={styles.stateText}>
                     {thresholdFilter === 'eligible'
-                      ? `Niciun eveniment din orașele selectate nu a atins încă pragul de ${BUSINESS_VOTE_THRESHOLD} puncte.`
+                      ? `Niciun eveniment din orașele selectate nu a atins încă pragul de ${selectedBusinessThreshold} puncte.`
                       : 'Nu există încă evenimente viitoare în orașele selectate.'}
                   </Text>
                   {thresholdFilter === 'eligible' && cityScopedEvents.length > 0 ? (
                     <Pressable
-                      onPress={() => setThresholdFilter('all')}
+                      onPress={() => {
+                        haptics.selection()
+                        setThresholdFilter('all')
+                      }}
                       style={styles.secondaryAction}>
                       <Text style={styles.secondaryActionText}>
                         VEZI TOATE ({cityScopedEvents.length})
@@ -364,7 +442,12 @@ export default function BusinessDashboardScreen() {
               ) : undefined
             }
             renderItem={({ item, index }) => (
-              <BusinessEventRankCard event={item} rank={index + 1} onPress={openEvent} />
+              <BusinessEventRankCard
+                event={item}
+                rank={index + 1}
+                threshold={selectedBusinessThreshold}
+                onPress={openEvent}
+              />
             )}
           />
         </View>
@@ -373,17 +456,100 @@ export default function BusinessDashboardScreen() {
   )
 }
 
+function BusinessThresholdSlider({
+  value,
+  onValueChange,
+  onCommit,
+  disabled,
+}: {
+  value: number
+  onValueChange: (value: number) => void
+  onCommit: (value: number) => void
+  disabled: boolean
+}) {
+  const [trackWidth, setTrackWidth] = useState(0)
+  const valueFromPosition = useCallback(
+    (locationX: number) => {
+      if (trackWidth === 0) return BUSINESS_VOTE_THRESHOLD_MIN
+      const ratio = Math.max(0, Math.min(1, locationX / trackWidth))
+      const steps = Math.round(
+        (ratio * (BUSINESS_VOTE_THRESHOLD_MAX - BUSINESS_VOTE_THRESHOLD_MIN)) /
+          BUSINESS_VOTE_THRESHOLD_STEP
+      )
+      return BUSINESS_VOTE_THRESHOLD_MIN + steps * BUSINESS_VOTE_THRESHOLD_STEP
+    },
+    [trackWidth]
+  )
+  const lastTickValue = useRef(value)
+  const panResponder = useMemo(() => {
+    // Tick on every step the thumb crosses
+    const update = (nextValue: number) => {
+      if (nextValue !== lastTickValue.current) {
+        lastTickValue.current = nextValue
+        haptics.selection()
+      }
+      onValueChange(nextValue)
+    }
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => !disabled,
+      onMoveShouldSetPanResponder: () => !disabled,
+      // Keep the drag even when the page scroll or tab swipe wants it
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (event) => {
+        update(valueFromPosition(event.nativeEvent.locationX))
+      },
+      onPanResponderMove: (event) => {
+        update(valueFromPosition(event.nativeEvent.locationX))
+      },
+      onPanResponderRelease: (event) => {
+        const nextValue = valueFromPosition(event.nativeEvent.locationX)
+        update(nextValue)
+        haptics.light()
+        onCommit(nextValue)
+      },
+    })
+  }, [disabled, onCommit, onValueChange, valueFromPosition])
+  const progress =
+    ((value - BUSINESS_VOTE_THRESHOLD_MIN) /
+      (BUSINESS_VOTE_THRESHOLD_MAX - BUSINESS_VOTE_THRESHOLD_MIN)) *
+    100
+
+  return (
+    <View
+      {...panResponder.panHandlers}
+      accessibilityRole="adjustable"
+      accessibilityLabel="Pragul minim de voturi"
+      accessibilityValue={{
+        min: BUSINESS_VOTE_THRESHOLD_MIN,
+        max: BUSINESS_VOTE_THRESHOLD_MAX,
+        now: value,
+      }}
+      onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
+      style={[styles.thresholdSlider, disabled && styles.thresholdSliderDisabled]}>
+      <View pointerEvents="none" style={styles.sliderTrack}>
+        <View style={[styles.sliderProgress, { width: `${progress}%` }]} />
+      </View>
+      <View
+        pointerEvents="none"
+        style={[styles.sliderThumb, { left: `${progress}%` }]}
+      />
+    </View>
+  )
+}
+
 function BusinessEventRankCard({
   event,
   rank,
+  threshold,
   onPress,
 }: {
   event: EventSummary
   rank: number
+  threshold: number
   onPress: (eventId: string) => void
 }) {
-  const isEligible = event.total_points >= BUSINESS_VOTE_THRESHOLD
-  const progressPercent = Math.min(100, Math.round((event.total_points / BUSINESS_VOTE_THRESHOLD) * 100))
+  const isEligible = event.total_points >= threshold
+  const progressPercent = Math.min(100, Math.round((event.total_points / threshold) * 100))
   const resolvedCity = resolveEventCity(event)
 
   return (
@@ -408,7 +574,7 @@ function BusinessEventRankCard({
                   styles.statusPillText,
                   isEligible ? styles.statusPillTextReady : styles.statusPillTextPending,
                 ]}>
-                {isEligible ? 'PRAG ATINS' : `${event.total_points}/${BUSINESS_VOTE_THRESHOLD} PCT`}
+                {isEligible ? 'PRAG ATINS' : `${event.total_points}/${threshold} PCT`}
               </Text>
             </View>
           </View>
@@ -453,6 +619,55 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 1.4,
   },
+  thresholdCard: {
+    backgroundColor: AfterhoursTheme.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    padding: 14,
+    marginBottom: 14,
+  },
+  thresholdHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  thresholdTitleWrap: { flex: 1, gap: 4 },
+  thresholdTitle: { color: AfterhoursTheme.textPrimary, fontSize: 11, fontWeight: '900', letterSpacing: 0.8 },
+  thresholdDescription: { color: AfterhoursTheme.textSecondary, fontSize: 11, lineHeight: 16 },
+  thresholdValue: { color: AfterhoursTheme.lime, fontSize: 24, fontWeight: '900' },
+  thresholdSlider: {
+    height: 36,
+    justifyContent: 'center',
+    marginTop: 8,
+  },
+  thresholdSliderDisabled: { opacity: 0.55 },
+  sliderTrack: {
+    height: 4,
+    borderRadius: 999,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+    overflow: 'hidden',
+  },
+  sliderProgress: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  sliderThumb: {
+    position: 'absolute',
+    width: 18,
+    height: 18,
+    marginLeft: -9,
+    borderRadius: 9,
+    backgroundColor: AfterhoursTheme.lime,
+    borderWidth: 3,
+    borderColor: AfterhoursTheme.textDark,
+  },
+  thresholdRange: { flexDirection: 'row', justifyContent: 'space-between' },
+  thresholdRangeText: { color: AfterhoursTheme.textMuted, fontSize: 9, fontWeight: '800' },
+  thresholdStatus: { color: AfterhoursTheme.textSecondary, fontSize: 10, marginTop: 8 },
+  thresholdError: { color: '#FF8888', fontSize: 11, lineHeight: 16, marginTop: 8 },
   headerTopRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',

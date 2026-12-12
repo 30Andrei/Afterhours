@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons'
 import { router } from 'expo-router'
-import React, { useState } from 'react'
+import type { User } from '@supabase/supabase-js'
+import React, { useEffect, useState } from 'react'
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -22,9 +23,11 @@ import {
 } from '@/components/profile/CountyCityPicker'
 import { DateOfBirthField } from '@/components/profile/DateOfBirthField'
 import { LogoHeader } from '@/components/LogoHeader'
+import { synchronizeBusinessProfile } from '@/lib/business-profile'
 import { useAuth, type AccountType } from '@/lib/auth-context'
 import { supabase } from '@/lib/supabase'
 import { ButonPrimary } from '../ButonPrimary'
+import { haptics } from '@/lib/haptics'
 
 const PrimaryButton = ButonPrimary as unknown as React.ComponentType<{
   onPress?: () => void
@@ -65,10 +68,26 @@ export function AuthPanel() {
   ])
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (errorMessage) haptics.error()
+  }, [errorMessage])
   const [infoMessage, setInfoMessage] = useState<string | null>(null)
 
   const isRegister = mode === 'register'
   const isBusinessRegister = isRegister && accountType === 'business'
+
+  const completeSignIn = async (user: User) => {
+    haptics.success()
+    let synchronizationError: unknown = null
+    try {
+      await synchronizeBusinessProfile(user)
+    } catch (caught) {
+      synchronizationError = caught
+    }
+    await refreshProfile()
+    if (synchronizationError) throw synchronizationError
+  }
 
   const handleSubmit = async () => {
     setErrorMessage(null)
@@ -150,12 +169,13 @@ export function AuthPanel() {
           )
           setIdentifier(cleanEmail)
           setMode('login')
-        } else if (isBusinessRegister) {
-          await supabase.rpc('update_my_business_profile', {
-            p_organization_name: organizationName.trim(),
-            p_activity_cities: selectedCities,
-          })
-          await refreshProfile()
+        } else if (data.session) {
+          if (isBusinessRegister) {
+            if (!data.user) throw new Error('The new business account could not be loaded.')
+            await completeSignIn(data.user)
+          } else {
+            await refreshProfile()
+          }
         }
       } catch (caught) {
         setErrorMessage(caught instanceof Error ? caught.message : 'Unable to create your account.')
@@ -174,11 +194,12 @@ export function AuthPanel() {
     setBusy(true)
     try {
       if (cleanIdentifier.includes('@')) {
-        const { error } = await supabase.auth.signInWithPassword({
+        const { data, error } = await supabase.auth.signInWithPassword({
           email: cleanIdentifier.toLowerCase(),
           password,
         })
         if (error) setErrorMessage('Invalid email/username or password.')
+        else if (data.user) await completeSignIn(data.user)
         return
       }
 
@@ -199,11 +220,12 @@ export function AuthPanel() {
         return
       }
 
-      const { error: sessionError } = await supabase.auth.setSession({
+      const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
         access_token: returnedSession.access_token,
         refresh_token: returnedSession.refresh_token,
       })
       if (sessionError) setErrorMessage('Unable to complete sign-in. Please try again.')
+      else if (sessionData.session) await completeSignIn(sessionData.session.user)
     } catch (caught) {
       setErrorMessage(caught instanceof Error ? caught.message : 'Unable to sign in.')
     } finally {
@@ -242,6 +264,7 @@ export function AuthPanel() {
               <Pressable
                 key={nextMode}
                 onPress={() => {
+                  haptics.selection()
                   setMode(nextMode)
                   setErrorMessage(null)
                   setInfoMessage(null)
@@ -260,6 +283,7 @@ export function AuthPanel() {
               <View style={styles.accountTypeGrid}>
                 <Pressable
                   onPress={() => {
+                    haptics.selection()
                     setAccountType('user')
                     setErrorMessage(null)
                   }}
@@ -286,6 +310,7 @@ export function AuthPanel() {
 
                 <Pressable
                   onPress={() => {
+                    haptics.selection()
                     setAccountType('business')
                     setErrorMessage(null)
                   }}

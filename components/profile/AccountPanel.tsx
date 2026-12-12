@@ -2,7 +2,7 @@ import { Feather } from '@expo/vector-icons'
 import { decode } from 'base64-arraybuffer'
 import * as ImagePicker from 'expo-image-picker'
 import { router } from 'expo-router'
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Animated,
@@ -17,6 +17,7 @@ import {
 } from 'react-native'
 
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
+import { EventListCard } from '@/components/events/EventListCard'
 import { AfterhoursTheme } from '@/constants/Colors'
 import {
   BusinessLocationsPicker,
@@ -25,10 +26,16 @@ import {
   type BusinessLocationItem,
 } from '@/components/profile/CountyCityPicker'
 import { DateOfBirthField } from '@/components/profile/DateOfBirthField'
+import { synchronizeBusinessProfile } from '@/lib/business-profile'
+import { type EventSummary } from '@/lib/events'
 import { useAuth, type Profile } from '@/lib/auth-context'
-import { BUSINESS_VOTE_THRESHOLD } from '@/lib/events'
+import {
+  fetchBusinessProfileEvents,
+  fetchProfileEvents,
+  type ProfileVotedEvent,
+} from '@/lib/profile-events'
 import { supabase } from '@/lib/supabase'
-import Heading from '../Heading'
+import { haptics } from '@/lib/haptics'
 
 type Sex = Profile['sex']
 const sexOptions: Sex[] = ['Male', 'Female', 'Other / Prefer not to say']
@@ -109,9 +116,22 @@ function getReadableDate(value: Date) {
   }).format(value)
 }
 
-export function AccountPanel({ profile }: { profile: Profile }) {
-  const { isBusiness, organizationName: contextOrgName, activityCities: contextCities, refreshProfile } =
-    useAuth()
+export function AccountPanel({
+  profile,
+  mode = 'view',
+}: {
+  profile: Profile
+  mode?: 'view' | 'edit'
+}) {
+  const {
+    session,
+    isBusiness,
+    organizationName: contextOrgName,
+    activityCities: contextCities,
+    businessVoteThreshold,
+    refreshProfile,
+  } = useAuth()
+  const [email, setEmail] = useState(session?.user.email ?? profile.email)
   const [username, setUsername] = useState(profile.username)
   const [dateOfBirth, setDateOfBirth] = useState(profile.date_of_birth)
   const [sex, setSex] = useState<Sex>(profile.sex)
@@ -119,6 +139,13 @@ export function AccountPanel({ profile }: { profile: Profile }) {
   const [businessLocations, setBusinessLocations] = useState<BusinessLocationItem[]>(() =>
     citiesToLocationItems(contextCities)
   )
+  const [organizedEvents, setOrganizedEvents] = useState<EventSummary[]>([])
+  const [votedEvents, setVotedEvents] = useState<ProfileVotedEvent[]>([])
+  const [claimedBusinessEvents, setClaimedBusinessEvents] = useState<EventSummary[]>([])
+  const [availableBusinessEvents, setAvailableBusinessEvents] = useState<EventSummary[]>([])
+  const [profileEventsLoading, setProfileEventsLoading] = useState(false)
+  const [profileEventsError, setProfileEventsError] = useState<string | null>(null)
+  const [claimingBusinessEventId, setClaimingBusinessEventId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [claiming, setClaiming] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
@@ -132,6 +159,8 @@ export function AccountPanel({ profile }: { profile: Profile }) {
     'popular'
   )
   const [mockPurchaseComplete, setMockPurchaseComplete] = useState(false)
+  const profileEventsRequestId = useRef(0)
+  const businessClaimLock = useRef(false)
   const modalAnim = useRef(new Animated.Value(0)).current
   const selectedPackage =
     mockPointPackages.find((pack) => pack.id === selectedPackageId) ?? mockPointPackages[1]
@@ -150,10 +179,17 @@ export function AccountPanel({ profile }: { profile: Profile }) {
   }, [showPointsModal, modalAnim])
 
   useEffect(() => {
+    setEmail(session?.user.email ?? profile.email)
     setUsername(profile.username)
     setDateOfBirth(profile.date_of_birth)
     setSex(profile.sex)
-  }, [profile])
+  }, [
+    profile.date_of_birth,
+    profile.email,
+    profile.sex,
+    profile.username,
+    session?.user.email,
+  ])
 
   const citiesSignature = contextCities.join('|')
 
@@ -222,9 +258,106 @@ export function AccountPanel({ profile }: { profile: Profile }) {
   )
 
   const setNotice = (message: string, error = false) => {
+    if (message) {
+      if (error) haptics.error()
+      else haptics.success()
+    }
     setFeedback(message)
     setIsError(error)
   }
+  const isEditing = mode === 'edit'
+
+  const loadProfileEvents = useCallback(async () => {
+    const requestId = ++profileEventsRequestId.current
+    setProfileEventsLoading(true)
+    setProfileEventsError(null)
+    try {
+      const { organizedEvents: nextOrganizedEvents, votedEvents: nextVotedEvents } =
+        await fetchProfileEvents(profile.id)
+      if (requestId !== profileEventsRequestId.current) return
+      setOrganizedEvents(nextOrganizedEvents)
+      setVotedEvents(nextVotedEvents)
+    } catch (caught) {
+      if (requestId !== profileEventsRequestId.current) return
+      console.error('[AccountPanel] Could not load profile events:', caught)
+      setProfileEventsError(
+        caught instanceof Error ? caught.message : 'Unable to load your profile events.'
+      )
+    } finally {
+      if (requestId === profileEventsRequestId.current) setProfileEventsLoading(false)
+    }
+  }, [profile.id])
+
+  const loadBusinessProfileEvents = useCallback(async (citySignature: string) => {
+    const requestId = ++profileEventsRequestId.current
+    setProfileEventsLoading(true)
+    setProfileEventsError(null)
+    try {
+      if (profile.account_type !== 'business') {
+        if (session?.user.user_metadata.account_type !== 'business') {
+          throw new Error(
+            'Your business account is not activated in your profile. Please sign out and sign in again.'
+          )
+        }
+        await synchronizeBusinessProfile(session.user)
+        await refreshProfile()
+        return false
+      }
+
+      const cities = citySignature ? citySignature.split('|') : []
+      let businessEvents: Awaited<ReturnType<typeof fetchBusinessProfileEvents>>
+      try {
+        businessEvents = await fetchBusinessProfileEvents(cities, businessVoteThreshold)
+      } catch (caught) {
+        const isBusinessAuthorizationError =
+          typeof caught === 'object' &&
+          caught !== null &&
+          'code' in caught &&
+          caught.code === 'P0001' &&
+          'message' in caught &&
+          typeof caught.message === 'string' &&
+          caught.message.includes('Only business accounts can view demand summaries.')
+
+        if (
+          !isBusinessAuthorizationError ||
+          session?.user.user_metadata.account_type !== 'business'
+        ) {
+          throw caught
+        }
+
+        await synchronizeBusinessProfile(session.user)
+        await refreshProfile()
+        businessEvents = await fetchBusinessProfileEvents(cities, businessVoteThreshold)
+      }
+
+      const { claimedEvents, availableEvents } = businessEvents
+      if (requestId !== profileEventsRequestId.current) return false
+      setClaimedBusinessEvents(claimedEvents)
+      setAvailableBusinessEvents(availableEvents)
+      return true
+    } catch (caught) {
+      if (requestId !== profileEventsRequestId.current) return false
+      console.error('[AccountPanel] Could not load business events:', caught)
+      setProfileEventsError(
+        caught instanceof Error ? caught.message : 'Unable to load your organization events.'
+      )
+      return false
+    } finally {
+      if (requestId === profileEventsRequestId.current) setProfileEventsLoading(false)
+    }
+  }, [businessVoteThreshold, profile.account_type, refreshProfile, session])
+
+  useEffect(() => {
+    if (isEditing) return
+    if (isBusiness) {
+      void loadBusinessProfileEvents(citiesSignature)
+    } else {
+      void loadProfileEvents()
+    }
+    return () => {
+      profileEventsRequestId.current += 1
+    }
+  }, [citiesSignature, isBusiness, isEditing, loadBusinessProfileEvents, loadProfileEvents])
 
   const handleRefresh = async () => {
     if (refreshing) return
@@ -232,7 +365,14 @@ export function AccountPanel({ profile }: { profile: Profile }) {
     setFeedback(null)
     setIsError(false)
     try {
-      await refreshProfile()
+      await Promise.all([
+        refreshProfile(),
+        isEditing
+          ? Promise.resolve()
+          : isBusiness
+            ? loadBusinessProfileEvents(citiesSignature)
+            : loadProfileEvents(),
+      ])
       setAvatarRefreshKey((current) => current + 1)
     } catch (caught) {
       setNotice(
@@ -244,9 +384,58 @@ export function AccountPanel({ profile }: { profile: Profile }) {
     }
   }
 
+  const handleOpenEvent = (eventId: string) => {
+    router.push({ pathname: '/event/[id]', params: { id: eventId } })
+  }
+
+  const handleClaimBusinessEvent = async (event: EventSummary) => {
+    if (!session || !isBusiness || businessClaimLock.current) return
+    if (event.total_points < businessVoteThreshold) {
+      setNotice(
+        `This event needs at least ${businessVoteThreshold} points before your organization can claim it.`,
+        true
+      )
+      return
+    }
+
+    businessClaimLock.current = true
+    setClaimingBusinessEventId(event.id)
+    setNotice('')
+    try {
+      const { error } = await supabase.rpc('claim_event_for_organization', {
+        p_event_id: event.id,
+      })
+      if (error) {
+        if (error.message.toLowerCase().includes('could not find the function')) {
+          throw new Error('Organization claiming is not available yet. Please try again later.')
+        }
+        throw error
+      }
+
+      const refreshed = await loadBusinessProfileEvents(citiesSignature)
+      setNotice(
+        refreshed
+          ? 'Your organization has claimed this event.'
+          : 'Your organization claimed this event, but the list could not refresh. Pull to refresh.',
+        !refreshed
+      )
+    } catch (caught) {
+      setNotice(
+        caught instanceof Error ? caught.message : 'Could not claim this event.',
+        true
+      )
+    } finally {
+      businessClaimLock.current = false
+      setClaimingBusinessEventId(null)
+    }
+  }
+
   const handleSave = async () => {
     setFeedback(null)
     const cleanUsername = username.trim().toLowerCase()
+    const cleanEmail = email.trim()
+    const currentEmail = session?.user.email ?? profile.email
+    const emailChanged = cleanEmail.toLowerCase() !== currentEmail.toLowerCase()
     if (!/^[a-z0-9_.]{3,24}$/i.test(cleanUsername)) {
       setNotice(
         'Username must be 3–24 characters: letters, numbers, underscores, or periods.',
@@ -255,6 +444,13 @@ export function AccountPanel({ profile }: { profile: Profile }) {
       return
     }
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setNotice('Enter a valid email address.', true)
+      return
+    }
+
+    let profileSaved = false
+    let emailUpdated = false
     if (isBusiness) {
       const cleanOrg = organizationName.trim()
       if (cleanOrg.length < 2 || cleanOrg.length > 80) {
@@ -306,11 +502,30 @@ export function AccountPanel({ profile }: { profile: Profile }) {
         })
         if (rpcError && authMetaError) throw authMetaError
 
+        profileSaved = true
+        if (emailChanged) {
+          const { error: emailError } = await supabase.auth.updateUser({ email: cleanEmail })
+          if (emailError) throw emailError
+          emailUpdated = true
+        }
+
         await refreshProfile()
-        setNotice('Business settings updated.')
-      } catch (caught) {
         setNotice(
-          caught instanceof Error ? caught.message : 'Could not save business changes.',
+          emailUpdated
+            ? 'Business settings updated. Confirm your new email using the link we sent you.'
+            : 'Business settings updated.'
+        )
+      } catch (caught) {
+        const message =
+          caught instanceof Error ? caught.message : 'Could not save business changes.'
+        setNotice(
+          profileSaved
+            ? emailChanged && !emailUpdated
+              ? `Business settings saved, but the email could not be updated: ${message}`
+              : emailUpdated
+                ? `Business settings saved and the email confirmation was sent, but the profile could not refresh: ${message}`
+                : `Business settings saved, but the profile could not refresh: ${message}`
+            : message,
           true
         )
       } finally {
@@ -344,11 +559,30 @@ export function AccountPanel({ profile }: { profile: Profile }) {
         return
       }
 
+      profileSaved = true
+      if (emailChanged) {
+        const { error: emailError } = await supabase.auth.updateUser({ email: cleanEmail })
+        if (emailError) throw emailError
+        emailUpdated = true
+      }
+
       await refreshProfile()
-      setNotice('Profile updated.')
-    } catch (caught) {
       setNotice(
-        caught instanceof Error ? caught.message : 'Could not save your profile changes.',
+        emailUpdated
+          ? 'Profile updated. Confirm your new email using the link we sent you.'
+          : 'Profile updated.'
+      )
+    } catch (caught) {
+      const message =
+        caught instanceof Error ? caught.message : 'Could not save your profile changes.'
+      setNotice(
+        profileSaved
+          ? emailChanged && !emailUpdated
+            ? `Profile saved, but the email could not be updated: ${message}`
+            : emailUpdated
+              ? `Profile saved and the email confirmation was sent, but it could not be refreshed: ${message}`
+              : `Profile saved, but it could not be refreshed: ${message}`
+          : message,
         true
       )
     } finally {
@@ -528,6 +762,7 @@ export function AccountPanel({ profile }: { profile: Profile }) {
   }
 
   const handleSignOut = async () => {
+    haptics.medium()
     setFeedback(null)
     try {
       const { error } = await supabase.auth.signOut()
@@ -548,30 +783,52 @@ export function AccountPanel({ profile }: { profile: Profile }) {
           <AfterhoursRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }>
         <View style={styles.content}>
-          <Heading titlu=""/>
+          {isEditing ? (
+            <View style={styles.editPageHeader}>
+              <Pressable
+                onPress={() => router.back()}
+                accessibilityRole="button"
+                accessibilityLabel="Back to profile"
+                style={styles.backButton}>
+                <Feather name="arrow-left" size={18} color={AfterhoursTheme.lime} />
+                <Text style={styles.backButtonText}>PROFILE</Text>
+              </Pressable>
+              <Text style={styles.title}>EDIT PROFILE</Text>
+            </View>
+          ) : (
+            <Text style={styles.title}>PROFILE</Text>
+          )}
 
           <View style={styles.identityCard}>
-            <Pressable
-              onPress={handlePickAvatar}
-              disabled={avatarBusy}
-              accessibilityRole="button"
-              accessibilityLabel="Change profile photo"
-              style={styles.avatarButton}>
-              {avatarUrl ? (
-                <Image source={{ uri: avatarUrl }} style={styles.avatar} />
-              ) : (
-                <View style={styles.avatarPlaceholder}>
-                  <Feather name="user" size={29} color={AfterhoursTheme.lime} />
-                </View>
-              )}
-              <View style={styles.cameraBadge}>
-                {avatarBusy ? (
-                  <ActivityIndicator size="small" color={AfterhoursTheme.textDark} />
+            {isEditing ? (
+              <Pressable
+                onPress={handlePickAvatar}
+                disabled={avatarBusy}
+                accessibilityRole="button"
+                accessibilityLabel="Change profile photo"
+                style={styles.avatarButton}>
+                {avatarUrl ? (
+                  <Image source={{ uri: avatarUrl }} style={styles.avatar} />
                 ) : (
-                  <Feather name="camera" size={13} color={AfterhoursTheme.textDark} />
+                  <View style={styles.avatarPlaceholder}>
+                    <Feather name="user" size={29} color={AfterhoursTheme.lime} />
+                  </View>
                 )}
+                <View style={styles.cameraBadge}>
+                  {avatarBusy ? (
+                    <ActivityIndicator size="small" color={AfterhoursTheme.textDark} />
+                  ) : (
+                    <Feather name="camera" size={13} color={AfterhoursTheme.textDark} />
+                  )}
+                </View>
+              </Pressable>
+            ) : avatarUrl ? (
+              <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+            ) : (
+              <View style={styles.avatarPlaceholder}>
+                <Feather name="user" size={29} color={AfterhoursTheme.lime} />
               </View>
-            </Pressable>
+            )}
             <View style={styles.identityText}>
               <View style={styles.roleBadgeRow}>
                 <View style={[styles.roleBadge, isBusiness && styles.roleBadgeBusiness]}>
@@ -590,11 +847,15 @@ export function AccountPanel({ profile }: { profile: Profile }) {
                 {isBusiness && contextOrgName ? contextOrgName : `@${profile.username}`}
               </Text>
               <Text style={styles.email} numberOfLines={1}>
-                {isBusiness && contextOrgName ? `@${profile.username} • ${profile.email}` : profile.email}
+                {isBusiness && contextOrgName
+                  ? `@${profile.username} • ${session?.user.email ?? profile.email}`
+                  : session?.user.email ?? profile.email}
               </Text>
-              <Pressable onPress={handlePickAvatar} disabled={avatarBusy}>
-                <Text style={styles.photoLink}>CHANGE PROFILE PHOTO</Text>
-              </Pressable>
+              {isEditing ? (
+                <Pressable onPress={handlePickAvatar} disabled={avatarBusy}>
+                  <Text style={styles.photoLink}>CHANGE PROFILE PHOTO</Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
 
@@ -604,7 +865,7 @@ export function AccountPanel({ profile }: { profile: Profile }) {
             </Text>
           )}
 
-          {isBusiness ? (
+          {!isEditing && isBusiness ? (
             <View style={styles.pointsCard}>
               <View style={styles.pointsTopRow}>
                 <View style={{ flex: 1 }}>
@@ -619,7 +880,7 @@ export function AccountPanel({ profile }: { profile: Profile }) {
                 </View>
               </View>
               <Text style={styles.pointsHint}>
-                Prag eligibilitate organizare: {BUSINESS_VOTE_THRESHOLD}+ puncte. Vezi topul
+                Prag eligibilitate organizare: {businessVoteThreshold}+ puncte. Vezi topul
                 evenimentelor din orașele selectate.
               </Text>
               <Pressable
@@ -629,7 +890,7 @@ export function AccountPanel({ profile }: { profile: Profile }) {
                 <Feather name="arrow-up-right" size={15} color={AfterhoursTheme.lime} />
               </Pressable>
             </View>
-          ) : (
+          ) : !isEditing ? (
             <View style={styles.pointsCard}>
               <View style={styles.pointsTopRow}>
                 <View>
@@ -691,95 +952,289 @@ export function AccountPanel({ profile }: { profile: Profile }) {
                 </Text>
               </View> */}
             </View>
+          ) : null}
+
+          {isEditing ? (
+            <View style={styles.editCard}>
+              <View style={styles.sectionHeading}>
+                <Text style={styles.cardEyebrow}>
+                  {isBusiness ? 'ORGANIZATION & CITIES' : 'ACCOUNT DETAILS'}
+                </Text>
+                <Feather name="edit-3" size={15} color={AfterhoursTheme.lime} />
+              </View>
+
+              <Text style={styles.fieldLabel}>EMAIL</Text>
+              <TextInput
+                value={email}
+                onChangeText={setEmail}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                autoComplete="email"
+                style={styles.input}
+              />
+              <Text style={styles.helperText}>
+                Changing your email requires confirmation using the link sent to your inbox.
+              </Text>
+
+              <Text style={[styles.fieldLabel, styles.spacedLabel]}>USERNAME</Text>
+              <TextInput
+                value={username}
+                onChangeText={setUsername}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={24}
+                editable={canChangeUsername}
+                style={[styles.input, !canChangeUsername && styles.inputDisabled]}
+              />
+              {!canChangeUsername && (
+                <Text style={styles.helperText}>
+                  Username changes are limited to once every 30 days. Available{' '}
+                  {getReadableDate(nextUsernameChange)}.
+                </Text>
+              )}
+
+              {isBusiness ? (
+                <>
+                  <Text style={[styles.fieldLabel, styles.spacedLabel]}>
+                    ORGANIZATION / VENUE NAME
+                  </Text>
+                  <TextInput
+                    value={organizationName}
+                    onChangeText={setOrganizationName}
+                    placeholder="Ex: Control Club, Expirat"
+                    placeholderTextColor={AfterhoursTheme.textMuted}
+                    maxLength={80}
+                    style={styles.input}
+                  />
+
+                  <View style={styles.spacedDateField}>
+                    <BusinessLocationsPicker
+                      locations={businessLocations}
+                      onChange={setBusinessLocations}
+                      title="ORAȘE DE ACTIVITATE"
+                      subtitle="Modifică județul/orașul sau apasă + pentru a adăuga orașe noi."
+                    />
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View style={styles.spacedDateField}>
+                    <DateOfBirthField
+                      label="DATE OF BIRTH"
+                      value={dateOfBirth}
+                      onChangeText={setDateOfBirth}
+                    />
+                  </View>
+
+                  <Text style={[styles.fieldLabel, styles.spacedLabel]}>SEX</Text>
+                  <View style={styles.sexOptions}>
+                    {sexOptions.map((option) => (
+                      <Pressable
+                        key={option}
+                        onPress={() => {
+                          haptics.selection()
+                          setSex(option)
+                        }}
+                        style={[styles.sexOption, sex === option && styles.sexOptionActive]}>
+                        <Text style={[styles.sexText, sex === option && styles.sexTextActive]}>
+                          {option}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              )}
+
+              <Pressable
+                onPress={handleSave}
+                disabled={saving}
+                style={[styles.saveButton, saving && styles.buttonDisabled]}>
+                {saving ? (
+                  <ActivityIndicator color={AfterhoursTheme.textDark} />
+                ) : (
+                  <Text style={styles.saveButtonText}>SAVE CHANGES</Text>
+                )}
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => router.push('/profile/edit' as never)}
+              accessibilityRole="button"
+              style={styles.editProfileButton}>
+              <Feather name="edit-3" size={16} color={AfterhoursTheme.textDark} />
+              <Text style={styles.editProfileButtonText}>EDIT PROFILE</Text>
+            </Pressable>
           )}
 
-          <View style={styles.editCard}>
-            <View style={styles.sectionHeading}>
-              <Text style={styles.cardEyebrow}>
-                {isBusiness ? 'ORGANIZATION & CITIES' : 'ACCOUNT DETAILS'}
-              </Text>
-              <Feather name="edit-3" size={15} color={AfterhoursTheme.lime} />
-            </View>
-
-            <Text style={styles.fieldLabel}>USERNAME</Text>
-            <TextInput
-              value={username}
-              onChangeText={setUsername}
-              autoCapitalize="none"
-              autoCorrect={false}
-              maxLength={24}
-              editable={canChangeUsername}
-              style={[styles.input, !canChangeUsername && styles.inputDisabled]}
-            />
-            {!canChangeUsername && (
-              <Text style={styles.helperText}>
-                Username changes are limited to once every 30 days. Available {getReadableDate(nextUsernameChange)}.
-              </Text>
-            )}
-
-            {isBusiness ? (
-              <>
-                <Text style={[styles.fieldLabel, styles.spacedLabel]}>ORGANIZATION / VENUE NAME</Text>
-                <TextInput
-                  value={organizationName}
-                  onChangeText={setOrganizationName}
-                  placeholder="Ex: Control Club, Expirat"
-                  placeholderTextColor={AfterhoursTheme.textMuted}
-                  maxLength={80}
-                  style={styles.input}
-                />
-
-                <View style={styles.spacedDateField}>
-                  <BusinessLocationsPicker
-                    locations={businessLocations}
-                    onChange={setBusinessLocations}
-                    title="ORAȘE DE ACTIVITATE"
-                    subtitle="Modifică județul/orașul sau apasă + pentru a adăuga orașe noi."
-                  />
+          {!isEditing && !isBusiness ? (
+            <View style={styles.profileEvents}>
+              {profileEventsError ? (
+                <View style={styles.profileEventsError}>
+                  <Text style={styles.profileEventsErrorText}>{profileEventsError}</Text>
+                  <Pressable
+                    onPress={() => void loadProfileEvents()}
+                    accessibilityRole="button"
+                    style={styles.profileEventsRetry}>
+                    <Text style={styles.profileEventsRetryText}>TRY AGAIN</Text>
+                  </Pressable>
                 </View>
-              </>
-            ) : (
-              <>
-                <View style={styles.spacedDateField}>
-                  <DateOfBirthField
-                    label="DATE OF BIRTH"
-                    value={dateOfBirth}
-                    onChangeText={setDateOfBirth}
-                  />
+              ) : profileEventsLoading && organizedEvents.length === 0 && votedEvents.length === 0 ? (
+                <View style={styles.profileEventsLoading}>
+                  <ActivityIndicator size="small" color={AfterhoursTheme.lime} />
                 </View>
-
-                <Text style={[styles.fieldLabel, styles.spacedLabel]}>SEX</Text>
-                <View style={styles.sexOptions}>
-                  {sexOptions.map((option) => (
-                    <Pressable
-                      key={option}
-                      onPress={() => setSex(option)}
-                      style={[styles.sexOption, sex === option && styles.sexOptionActive]}>
-                      <Text style={[styles.sexText, sex === option && styles.sexTextActive]}>
-                        {option}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              </>
-            )}
-
-            <Pressable
-              onPress={handleSave}
-              disabled={saving}
-              style={[styles.saveButton, saving && styles.buttonDisabled]}>
-              {saving ? (
-                <ActivityIndicator color={AfterhoursTheme.textDark} />
               ) : (
-                <Text style={styles.saveButtonText}>SAVE CHANGES</Text>
-              )}
-            </Pressable>
-          </View>
+                <>
+                  <View style={styles.profileEventSectionHeading}>
+                    <Text style={styles.profileEventSectionTitle}>NIGHTS PLANNED</Text>
+                  </View>
+                  {organizedEvents.length > 0 ? (
+                    organizedEvents.map((event) => (
+                      <View key={`organized-${event.id}`} style={styles.profileEventRow}>
+                        <EventListCard event={event} onPress={handleOpenEvent} />
+                      </View>
+                    ))
+                  ) : (
+                    <View style={styles.profileEventEmpty}>
+                      <Text style={styles.profileEventEmptyText}>No events organized yet.</Text>
+                    </View>
+                  )}
 
-          <Pressable onPress={handleSignOut} style={styles.signOutButton}>
-            <Feather name="log-out" size={16} color="#FF8888" />
-            <Text style={styles.signOutText}>LOG OUT</Text>
-          </Pressable>
+                  <View style={styles.profileEventSectionHeading}>
+                    <Text style={styles.profileEventSectionTitle}>IN THE ROTATION</Text>
+                    <Text style={styles.profileEventSubtitle}>
+                      @{profile.username} is down for these parties
+                    </Text>
+                  </View>
+                  {votedEvents.length > 0 ? (
+                    votedEvents.map((event) => (
+                      <View key={`voted-${event.id}`} style={styles.votedProfileEventRow}>
+                        <EventListCard event={event} onPress={handleOpenEvent} />
+                        <View style={styles.profileBackingBadge}>
+                          <Feather name="zap" size={13} color={AfterhoursTheme.lime} />
+                          <Text style={styles.profileBackingText}>
+                            @{profile.username} backed this night with{' '}
+                            {event.points_spent.toLocaleString('en-US')} pts
+                          </Text>
+                        </View>
+                      </View>
+                    ))
+                  ) : (
+                    <View style={styles.profileEventEmpty}>
+                      <Text style={styles.profileEventEmptyText}>No nights backed yet.</Text>
+                    </View>
+                  )}
+                </>
+              )}
+            </View>
+          ) : null}
+
+          {!isEditing && isBusiness ? (
+            <View style={styles.profileEvents}>
+              {profileEventsError ? (
+                <View style={styles.profileEventsError}>
+                  <Text style={styles.profileEventsErrorText}>{profileEventsError}</Text>
+                  <Pressable
+                    onPress={() => void loadBusinessProfileEvents(citiesSignature)}
+                    accessibilityRole="button"
+                    style={styles.profileEventsRetry}>
+                    <Text style={styles.profileEventsRetryText}>TRY AGAIN</Text>
+                  </Pressable>
+                </View>
+              ) : profileEventsLoading &&
+                claimedBusinessEvents.length === 0 &&
+                availableBusinessEvents.length === 0 ? (
+                <View style={styles.profileEventsLoading}>
+                  <ActivityIndicator size="small" color={AfterhoursTheme.lime} />
+                </View>
+              ) : (
+                <>
+                  <View style={styles.profileEventSectionHeading}>
+                    <Text style={styles.profileEventSectionTitle}>
+                      YOUR ORGANIZATION&apos;S EVENTS
+                    </Text>
+                  </View>
+                  {claimedBusinessEvents.length > 0 ? (
+                    claimedBusinessEvents.map((event) => (
+                      <View key={`claimed-${event.id}`} style={styles.votedProfileEventRow}>
+                        <EventListCard event={event} onPress={handleOpenEvent} />
+                        <View style={styles.claimedEventBadge}>
+                          <Feather
+                            name="check-circle"
+                            size={13}
+                            color={AfterhoursTheme.lime}
+                          />
+                          <Text style={styles.profileBackingText}>
+                            CLAIMED BY YOUR ORGANIZATION
+                          </Text>
+                        </View>
+                      </View>
+                    ))
+                  ) : (
+                    <View style={styles.profileEventEmpty}>
+                      <Text style={styles.profileEventEmptyText}>
+                        Your organization has not claimed an event yet.
+                      </Text>
+                    </View>
+                  )}
+
+                  <View style={styles.profileEventSectionHeading}>
+                    <Text style={styles.profileEventSectionTitle}>
+                      CHOOSE AN EVENT TO ORGANIZE
+                    </Text>
+                    <Text style={styles.profileEventSubtitle}>
+                      Eligible events need at least {businessVoteThreshold} points.
+                    </Text>
+                  </View>
+                  {contextCities.length === 0 ? (
+                    <View style={styles.profileEventEmpty}>
+                      <Text style={styles.profileEventEmptyText}>
+                        Add activity cities in Edit Profile to find events to organize.
+                      </Text>
+                    </View>
+                  ) : availableBusinessEvents.length > 0 ? (
+                    availableBusinessEvents.map((event) => (
+                      <View
+                        key={`available-${event.id}`}
+                        style={styles.availableBusinessEventRow}>
+                        <EventListCard event={event} onPress={handleOpenEvent} />
+                        <Pressable
+                          onPress={() => void handleClaimBusinessEvent(event)}
+                          disabled={claimingBusinessEventId !== null}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Claim organizing rights for ${event.artist_name}`}
+                          style={[
+                            styles.claimEventButton,
+                            claimingBusinessEventId !== null && styles.buttonDisabled,
+                          ]}>
+                          {claimingBusinessEventId === event.id ? (
+                            <ActivityIndicator color={AfterhoursTheme.textDark} />
+                          ) : (
+                            <Text style={styles.claimEventButtonText}>
+                              CLAIM ORGANIZING RIGHTS
+                            </Text>
+                          )}
+                        </Pressable>
+                      </View>
+                    ))
+                  ) : (
+                    <View style={styles.profileEventEmpty}>
+                      <Text style={styles.profileEventEmptyText}>
+                        No eligible unclaimed events are available in your activity cities.
+                      </Text>
+                    </View>
+                  )}
+                </>
+              )}
+            </View>
+          ) : null}
+
+          {!isEditing ? (
+            <Pressable onPress={handleSignOut} style={styles.signOutButton}>
+              <Feather name="log-out" size={16} color="#FF8888" />
+              <Text style={styles.signOutText}>LOG OUT</Text>
+            </Pressable>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -858,7 +1313,10 @@ export function AccountPanel({ profile }: { profile: Profile }) {
                     return (
                       <Pressable
                         key={pack.id}
-                        onPress={() => setSelectedPackageId(pack.id)}
+                        onPress={() => {
+                          haptics.selection()
+                          setSelectedPackageId(pack.id)
+                        }}
                         style={[styles.modalPackage, selected && styles.modalPackageSelected]}
                         accessibilityRole="button"
                         accessibilityState={{ selected }}>
@@ -919,7 +1377,10 @@ export function AccountPanel({ profile }: { profile: Profile }) {
                   DEMO CHECKOUT · NO PAYMENT WILL BE TAKEN
                 </Text>
                 <Pressable
-                  onPress={() => setMockPurchaseComplete(true)}
+                  onPress={() => {
+                    haptics.success()
+                    setMockPurchaseComplete(true)
+                  }}
                   style={styles.modalPrimary}
                   accessibilityRole="button">
                   <Feather name="shopping-bag" size={16} color={AfterhoursTheme.textDark} />
@@ -941,6 +1402,9 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 460, alignSelf: 'center', paddingHorizontal: 20 },
   eyebrow: { color: AfterhoursTheme.lime, fontSize: 10, fontWeight: '800', letterSpacing: 1.8, marginTop: 16 },
   title: { color: AfterhoursTheme.textPrimary, fontSize: 30, fontWeight: '900', letterSpacing: -0.5, marginTop: 5, marginBottom: 17 },
+  editPageHeader: { marginTop: 12 },
+  backButton: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 34 },
+  backButtonText: { color: AfterhoursTheme.lime, fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
   identityCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1126,6 +1590,120 @@ const styles = StyleSheet.create({
   bonusButtonText: { color: AfterhoursTheme.textDark, fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
   buttonDisabled: { opacity: 0.6 },
   pointsHint: { color: 'rgba(10, 10, 10, 0.65)', fontSize: 10, marginTop: 9, fontWeight: '600' },
+  editProfileButton: {
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 11,
+    backgroundColor: AfterhoursTheme.lime,
+    marginTop: 2,
+  },
+  editProfileButtonText: {
+    color: AfterhoursTheme.textDark,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.9,
+  },
+  profileEvents: { marginTop: 6 },
+  profileEventsLoading: {
+    minHeight: 100,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileEventsError: {
+    alignItems: 'center',
+    gap: 10,
+    padding: 18,
+    marginTop: 20,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  profileEventsErrorText: {
+    color: '#FF8888',
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
+  },
+  profileEventsRetry: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  profileEventsRetryText: {
+    color: AfterhoursTheme.textDark,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  profileEventSectionHeading: { marginTop: 22, marginBottom: 12 },
+  profileEventSectionTitle: {
+    color: AfterhoursTheme.lime,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.9,
+  },
+  profileEventSubtitle: { color: AfterhoursTheme.textSecondary, fontSize: 12, marginTop: 4 },
+  profileEventRow: { marginBottom: 14 },
+  votedProfileEventRow: { gap: 8, marginBottom: 15 },
+  availableBusinessEventRow: { gap: 8, marginBottom: 15 },
+  claimedEventBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    alignSelf: 'flex-start',
+    marginLeft: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 0, 0.25)',
+    backgroundColor: 'rgba(212, 255, 0, 0.07)',
+  },
+  claimEventButton: {
+    minHeight: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  claimEventButtonText: {
+    color: AfterhoursTheme.textDark,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  profileBackingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    alignSelf: 'flex-start',
+    marginLeft: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 0, 0.25)',
+    backgroundColor: 'rgba(212, 255, 0, 0.07)',
+  },
+  profileBackingText: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '700' },
+  profileEventEmpty: {
+    minHeight: 78,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 26,
+    marginBottom: 10,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  profileEventEmptyText: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
   editCard: {
     backgroundColor: AfterhoursTheme.surface,
     borderWidth: 1,

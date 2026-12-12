@@ -5,8 +5,8 @@ import { StatusBar } from 'expo-status-bar'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Animated,
   Image,
-  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -18,20 +18,24 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { EventSuccessToast } from '@/components/events/EventSuccessToast'
+import { HypeSheet } from '@/components/events/HypeSheet'
+import { AnimatedCounter } from '@/components/AnimatedCounter'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { eventMatchesSelectedCities, resolveEventCity } from '@/lib/cities'
 import {
-  BUSINESS_VOTE_THRESHOLD,
+  cancelEventRsvp,
   formatEventDate,
   type EventQuestion,
   type EventRecord,
 } from '@/lib/events'
+import { haptics } from '@/lib/haptics'
 import { supabase } from '@/lib/supabase'
 import { LogoHeader } from '@/components/LogoHeader'
 
@@ -80,7 +84,14 @@ export default function EventDetailsScreen() {
   const { id, created } = useLocalSearchParams<{ id?: string | string[]; created?: string | string[] }>()
   const eventId = Array.isArray(id) ? id[0] : id
   const createdParam = Array.isArray(created) ? created[0] : created
-  const { session, profile, isBusiness, activityCities, refreshProfile } = useAuth()
+  const {
+    session,
+    profile,
+    isBusiness,
+    activityCities,
+    businessVoteThreshold,
+    refreshProfile,
+  } = useAuth()
   const [event, setEvent] = useState<EventRecord | null>(null)
   const [creator, setCreator] = useState<EventCreator | null>(null)
   const [creatorLoading, setCreatorLoading] = useState(false)
@@ -97,7 +108,10 @@ export default function EventDetailsScreen() {
   const [arrivalTime, setArrivalTime] = useState('')
   const [vitpTickets, setVitpTickets] = useState<boolean | null>(null)
   const [unforgettable, setUnforgettable] = useState('')
-  const [pointsToSpend, setPointsToSpend] = useState('1')
+  const [hypeOpen, setHypeOpen] = useState(false)
+  const [optOutOpen, setOptOutOpen] = useState(false)
+  const [optOutBusy, setOptOutBusy] = useState(false)
+  const [optOutError, setOptOutError] = useState<string | null>(null)
   const [balanceOverride, setBalanceOverride] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -107,21 +121,9 @@ export default function EventDetailsScreen() {
   const successToastId = useRef(0)
   const actionLock = useRef(false)
   const scrollViewRef = useRef<ScrollViewInstance | null>(null)
-  const investmentInputFocused = useRef(false)
+  const goingEntrance = useRef(new Animated.Value(1)).current
+  const insets = useSafeAreaInsets()
   const availablePoints = balanceOverride ?? profile?.points ?? 0
-  const investmentAmount = Number(pointsToSpend)
-  const canInvest =
-    Number.isSafeInteger(investmentAmount) &&
-    investmentAmount >= 1 &&
-    investmentAmount <= availablePoints
-  const investmentPreview =
-    availablePoints === 0
-      ? 'NO POINTS AVAILABLE'
-      : !pointsToSpend.trim() || !Number.isSafeInteger(investmentAmount) || investmentAmount < 1
-        ? 'ENTER A WHOLE NUMBER'
-        : investmentAmount > availablePoints
-          ? `${availablePoints.toLocaleString('en-US')} POINTS AVAILABLE`
-          : `${(availablePoints - investmentAmount).toLocaleString('en-US')} POINTS LEFT`
 
   const showSuccessToast = useCallback((message: string) => {
     successToastId.current += 1
@@ -327,16 +329,8 @@ export default function EventDetailsScreen() {
     }
   }, [loadMyActivity])
 
-  useEffect(() => {
-    const subscription = Keyboard.addListener('keyboardDidShow', () => {
-      if (investmentInputFocused.current) {
-        scrollViewRef.current?.scrollToEnd({ animated: true })
-      }
-    })
-    return () => subscription.remove()
-  }, [])
-
   const setNotice = (message: string, error = false) => {
+    if (error) haptics.error()
     setFeedback(message)
     setIsError(error)
   }
@@ -422,6 +416,7 @@ export default function EventDetailsScreen() {
       })
       if (error) throw error
 
+      const wasGoing = rsvp !== null
       setRsvp({
         budget,
         answers: { ...submittedAnswers, people: peopleAnswer },
@@ -431,7 +426,19 @@ export default function EventDetailsScreen() {
       })
       setShowRsvpForm(false)
       setIsError(false)
-      showSuccessToast('Your plans are saved. You can now invest points in this event.')
+      haptics.success()
+      if (wasGoing) {
+        showSuccessToast('Your plans are updated.')
+      } else {
+        goingEntrance.setValue(0)
+        Animated.spring(goingEntrance, {
+          toValue: 1,
+          damping: 12,
+          stiffness: 160,
+          useNativeDriver: true,
+        }).start()
+        showSuccessToast('You’re on the list! Hype it up to push this night higher.')
+      }
       try {
         await loadMyActivity()
       } catch (caught) {
@@ -450,64 +457,91 @@ export default function EventDetailsScreen() {
     }
   }
 
-  const handleSpendPoints = async () => {
-    if (!event || !session || !profile) {
-      setNotice('Sign in to spend points on this event.', true)
-      return
-    }
-
-    const amount = investmentAmount
+  /** Called by the hype sheet. Resolves with the remaining balance; errors are shown inside the sheet. */
+  const investPoints = async (amount: number): Promise<number> => {
+    if (!event || !session || !profile) throw new Error('Sign in to hype this event.')
     if (!Number.isSafeInteger(amount) || amount < 1) {
-      setNotice('Enter a whole number of at least one point.', true)
-      return
+      throw new Error('Enter a whole number of at least one point.')
     }
-    if (amount > availablePoints) {
-      setNotice('You do not have enough points.', true)
-      return
-    }
+    if (amount > availablePoints) throw new Error('You do not have enough points.')
+    if (actionLock.current) throw new Error('Another action is still in progress.')
 
-    if (actionLock.current) return
     actionLock.current = true
     setBusy(true)
-    setFeedback(null)
-    setSuccessToast(null)
     try {
       const { data: remainingPoints, error } = await supabase.rpc('spend_event_points', {
         p_event_id: event.id,
         p_points: amount,
       })
-      if (error) throw error
-
-      const confirmedBalance =
-        typeof remainingPoints === 'number'
-          ? remainingPoints
-          : Math.max(0, availablePoints - amount)
-      setBalanceOverride(confirmedBalance)
-      setPointsSpent((current) => current + amount)
-      setEvent((current) =>
-        current ? { ...current, total_points: current.total_points + amount } : current
-      )
-      setPointsToSpend('1')
-      setIsError(false)
-      showSuccessToast(
-        `You invested ${amount} point${amount === 1 ? '' : 's'}. ${confirmedBalance} points left.`
-      )
-      try {
-        await Promise.all([refreshProfile(), loadEvent(false), loadMyActivity()])
-        setBalanceOverride(null)
-      } catch (caught) {
-        setNotice(
-          `Points were spent, but your event status could not refresh: ${caught instanceof Error ? caught.message : 'unknown error'
-          }`,
-          true
-        )
-        return
-      }
-    } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : 'Could not spend points.', true)
+      if (error) throw new Error(error.message)
+      return typeof remainingPoints === 'number'
+        ? remainingPoints
+        : Math.max(0, availablePoints - amount)
     } finally {
       actionLock.current = false
       setBusy(false)
+    }
+  }
+
+  /** Runs once the hype sheet has slid away, so the page counters animate in view. */
+  const handleHypeClosed = async (investedAmount: number | null) => {
+    setHypeOpen(false)
+    if (!investedAmount) return
+
+    setBalanceOverride((current) => Math.max(0, (current ?? profile?.points ?? 0) - investedAmount))
+    setPointsSpent((current) => current + investedAmount)
+    setEvent((current) =>
+      current ? { ...current, total_points: current.total_points + investedAmount } : current
+    )
+    setFeedback(null)
+    try {
+      await Promise.all([refreshProfile(), loadEvent(false), loadMyActivity()])
+      setBalanceOverride(null)
+    } catch (caught) {
+      setNotice(
+        `Points were invested, but your event status could not refresh: ${caught instanceof Error ? caught.message : 'unknown error'
+        }`,
+        true
+      )
+    }
+  }
+
+  const openHypeSheet = () => {
+    if (busy) return
+    haptics.medium()
+    setHypeOpen(true)
+  }
+
+  const openOptOut = () => {
+    haptics.warning()
+    setOptOutError(null)
+    setOptOutOpen(true)
+  }
+
+  const handleOptOut = async () => {
+    if (!event || actionLock.current) return
+    actionLock.current = true
+    setOptOutBusy(true)
+    setOptOutError(null)
+    try {
+      await cancelEventRsvp(event.id)
+      haptics.medium()
+      setOptOutOpen(false)
+      setRsvp(null)
+      setShowRsvpForm(false)
+      setBudget('')
+      setAnswers({})
+      setArrivalTime('')
+      setVitpTickets(null)
+      setUnforgettable('')
+      setFeedback(null)
+      showSuccessToast('You’re off the list. Changed your mind? You can join again anytime.')
+    } catch (caught) {
+      haptics.error()
+      setOptOutError(caught instanceof Error ? caught.message : 'Could not update your plans.')
+    } finally {
+      actionLock.current = false
+      setOptOutBusy(false)
     }
   }
 
@@ -538,9 +572,9 @@ export default function EventDetailsScreen() {
   const handleClaimOrganization = async () => {
     if (!event || !session || !isBusiness) return
     if (actionLock.current) return
-    if (event.total_points < BUSINESS_VOTE_THRESHOLD) {
+    if (event.total_points < businessVoteThreshold) {
       setNotice(
-        `This event needs at least ${BUSINESS_VOTE_THRESHOLD} points before your organization can claim it.`,
+        `This event needs at least ${businessVoteThreshold} points before your organization can claim it.`,
         true
       )
       return
@@ -601,6 +635,23 @@ export default function EventDetailsScreen() {
     }
   }
 
+  const eventOpen = event ? Date.parse(event.event_at) > Date.now() : false
+  const showHypeBar = Boolean(
+    event && !event.scheduled && eventOpen && session && !isBusiness && rsvp && !showRsvpForm
+  )
+
+  const toggleEditPlans = () => {
+    haptics.selection()
+    if (showRsvpForm && rsvp) {
+      setBudget(rsvp.budget as BudgetValue)
+      setAnswers(rsvp.answers)
+      setArrivalTime(rsvp.arrival_time ?? '')
+      setVitpTickets(rsvp.vitp_tickets)
+      setUnforgettable(rsvp.unforgettable ?? '')
+    }
+    setShowRsvpForm((current) => !current)
+  }
+
   const planFieldsContent = event ? (
     <>
       <Text style={styles.actionHint}>
@@ -611,7 +662,10 @@ export default function EventDetailsScreen() {
         {budgetOptions.map((option) => (
           <Pressable
             key={option.value}
-            onPress={() => setBudget(option.value)}
+            onPress={() => {
+              haptics.selection()
+              setBudget(option.value)
+            }}
             style={[styles.budgetButton, budget === option.value && styles.budgetSelected]}>
             <Text
               style={[
@@ -629,7 +683,10 @@ export default function EventDetailsScreen() {
         {arrivalTimeOptions.map((option) => (
           <Pressable
             key={option.value}
-            onPress={() => setArrivalTime(option.value)}
+            onPress={() => {
+              haptics.selection()
+              setArrivalTime(option.value)
+            }}
             style={[
               styles.budgetButton,
               arrivalTime === option.value && styles.budgetSelected,
@@ -653,7 +710,10 @@ export default function EventDetailsScreen() {
         ].map((option) => (
           <Pressable
             key={option.label}
-            onPress={() => setVitpTickets(option.value)}
+            onPress={() => {
+              haptics.selection()
+              setVitpTickets(option.value)
+            }}
             style={[
               styles.choiceButton,
               vitpTickets === option.value && styles.choiceButtonSelected,
@@ -711,7 +771,10 @@ export default function EventDetailsScreen() {
 
       <Pressable
         disabled={busy}
-        onPress={handleRsvp}
+        onPress={() => {
+          haptics.medium()
+          void handleRsvp()
+        }}
         style={[styles.secondaryAction, busy && styles.disabled]}>
         {busy ? (
           <ActivityIndicator color={AfterhoursTheme.lime} />
@@ -734,7 +797,10 @@ export default function EventDetailsScreen() {
           <ScrollView
             ref={scrollViewRef}
             style={styles.scroll}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[
+              styles.scrollContent,
+              showHypeBar && { paddingBottom: 120 + insets.bottom },
+            ]}
             showsVerticalScrollIndicator={false}
             alwaysBounceVertical
             keyboardShouldPersistTaps="handled"
@@ -763,6 +829,7 @@ export default function EventDetailsScreen() {
                   </Text>
                 </View>
               ) : (
+                <>
                 <View style={styles.card}>
                   <View style={styles.mediaWrapper}>
                     <Image
@@ -849,15 +916,19 @@ export default function EventDetailsScreen() {
                     <View style={styles.divider} />
                     <Text style={styles.sectionTitle}>ABOUT THIS EVENT</Text>
                     <Text style={styles.details}>{event.details}</Text>
+                  </View>
+                </View>
 
-                    {feedback ? (
-                      <Text style={[styles.feedback, isError ? styles.error : styles.success]}>
-                        {feedback}
-                      </Text>
-                    ) : null}
-                    {successToast ? (
-                      <EventSuccessToast key={successToast.id} message={successToast.message} />
-                    ) : null}
+                {feedback ? (
+                  <Text style={[styles.feedback, isError ? styles.error : styles.success]}>
+                    {feedback}
+                  </Text>
+                ) : null}
+                {successToast ? (
+                  <View style={styles.toastWrap}>
+                    <EventSuccessToast key={successToast.id} message={successToast.message} />
+                  </View>
+                ) : null}
 
                     {event.scheduled ? (
                       <View style={styles.actionCard}>
@@ -887,24 +958,26 @@ export default function EventDetailsScreen() {
                     ) : isBusiness ? (
                       <View style={styles.actionCard}>
                         <View style={styles.businessHeaderRow}>
-                          <Text style={styles.actionTitle}>BUSINESS ORGANIZER VIEW</Text>
+                          <Text style={[styles.actionTitle, styles.businessHeaderTitle]}>
+                            BUSINESS ORGANIZER VIEW
+                          </Text>
                           <View
                             style={[
                               styles.thresholdPill,
-                              event.total_points >= BUSINESS_VOTE_THRESHOLD
+                              event.total_points >= businessVoteThreshold
                                 ? styles.thresholdPillReady
                                 : styles.thresholdPillPending,
                             ]}>
                             <Text
                               style={[
                                 styles.thresholdPillText,
-                                event.total_points >= BUSINESS_VOTE_THRESHOLD
+                                event.total_points >= businessVoteThreshold
                                   ? styles.thresholdPillTextReady
                                   : styles.thresholdPillTextPending,
                               ]}>
-                              {event.total_points >= BUSINESS_VOTE_THRESHOLD
+                              {event.total_points >= businessVoteThreshold
                                 ? 'THRESHOLD MET'
-                                : `${event.total_points}/${BUSINESS_VOTE_THRESHOLD} PTS`}
+                                : `${event.total_points}/${businessVoteThreshold} PTS`}
                             </Text>
                           </View>
                         </View>
@@ -949,7 +1022,7 @@ export default function EventDetailsScreen() {
                           <Text style={styles.actionHint}>
                             Already claimed by: {demandSummary.claimed_org_name}
                           </Text>
-                        ) : event.total_points >= BUSINESS_VOTE_THRESHOLD ? (
+                        ) : event.total_points >= businessVoteThreshold ? (
                           <Pressable
                             disabled={busy}
                             onPress={handleClaimOrganization}
@@ -963,7 +1036,7 @@ export default function EventDetailsScreen() {
                         ) : (
                           <Text style={styles.actionHint}>
                             This event can be claimed once it reaches{' '}
-                            {BUSINESS_VOTE_THRESHOLD} points.
+                            {businessVoteThreshold} points.
                           </Text>
                         )}
                       </View>
@@ -979,160 +1052,231 @@ export default function EventDetailsScreen() {
                       </View>
                     ) : (
                       <>
-                        {!rsvp && !showRsvpForm ? (
+                        {!rsvp ? (
                           <View style={styles.actionCard} pointerEvents={busy ? 'none' : 'auto'}>
-                            <Text style={styles.actionTitle}>ARE YOU GOING?</Text>
-                            <Text style={styles.actionHint}>
-                              Answer these questions, then say you’re going.
-                            </Text>
+                            <View style={styles.joinHeader}>
+                              <View style={styles.joinIcon}>
+                                <Feather name="moon" size={18} color={AfterhoursTheme.lime} />
+                              </View>
+                              <View style={styles.joinHeaderText}>
+                                <Text style={styles.joinTitle}>ARE YOU GOING?</Text>
+                                <Text style={styles.actionHint}>
+                                  Tell the organizer your plans, then lock in your spot.
+                                </Text>
+                              </View>
+                            </View>
                             {planFieldsContent}
                             <Pressable
                               disabled={busy}
-                              onPress={handleRsvp}
-                              style={styles.primaryButton}>
+                              onPress={() => {
+                                haptics.medium()
+                                void handleRsvp()
+                              }}
+                              style={({ pressed }) => [
+                                styles.bigCta,
+                                pressed && styles.bigCtaPressed,
+                                busy && styles.disabled,
+                              ]}>
                               {busy ? (
                                 <ActivityIndicator color={AfterhoursTheme.textDark} />
                               ) : (
-                                <Text style={styles.primaryButtonText}>I’M GOING</Text>
+                                <>
+                                  <Feather name="check" size={18} color={AfterhoursTheme.textDark} />
+                                  <Text style={styles.bigCtaText}>I’M GOING</Text>
+                                </>
                               )}
                             </Pressable>
                           </View>
-                        ) : null}
-
-                        {!rsvp && showRsvpForm ? (
-                          <View style={styles.actionCard} pointerEvents={busy ? 'none' : 'auto'}>
-                            <Text style={styles.actionTitle}>YOUR PLANS</Text>
-                            {planFormContent}
-                            <Pressable
-                              onPress={() => setShowRsvpForm(false)}
-                              style={styles.cancelEditButton}>
-                              <Text style={styles.cancelEditText}>CANCEL</Text>
-                            </Pressable>
-                          </View>
-                        ) : null}
-
-                        {rsvp ? (
-                          <View style={styles.actionCard} pointerEvents={busy ? 'none' : 'auto'}>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityState={{ expanded: showRsvpForm }}
-                              onPress={() => {
-                                if (showRsvpForm) {
-                                  setBudget(rsvp.budget as BudgetValue)
-                                  setAnswers(rsvp.answers)
-                                  setArrivalTime(rsvp.arrival_time ?? '')
-                                  setVitpTickets(rsvp.vitp_tickets)
-                                  setUnforgettable(rsvp.unforgettable ?? '')
-                                }
-                                setShowRsvpForm((current) => !current)
-                              }}
-                              style={styles.planSummaryButton}>
-                              <View style={styles.planSummary}>
-                                <View style={styles.planIcon}>
-                                  <Feather
-                                    name="check"
-                                    size={15}
-                                    color={AfterhoursTheme.textDark}
-                                  />
-                                </View>
-                                <View style={styles.planSummaryText}>
-                                  <Text style={styles.actionTitle}>YOU’RE GOING</Text>
-                                  <Text style={styles.actionHint}>
-                                    Budget: {budgetOptions.find((option) => option.value === rsvp.budget)?.label ?? 'Not set'}
-                                    {' · '}
-                                    {showRsvpForm ? 'Tap to close' : 'Tap to edit your plans'}
-                                  </Text>
-                                </View>
-                              </View>
-                              <Feather
-                                name={showRsvpForm ? 'chevron-up' : 'chevron-down'}
-                                size={18}
-                                color={AfterhoursTheme.lime}
-                              />
-                            </Pressable>
-                            {showRsvpForm ? <View style={styles.planForm}>{planFormContent}</View> : null}
-                          </View>
-                        ) : null}
-
-                        {rsvp ? (
-                          <View style={styles.actionCard} pointerEvents={busy ? 'none' : 'auto'}>
-                            <Text style={styles.actionTitle}>INVEST IN THIS EVENT</Text>
-                            <Text style={styles.actionHint}>
-                              Every point boosts its ranking and cannot be refunded.
-                            </Text>
-                            <View style={styles.pointsSummary}>
-                              <View style={styles.pointsSummaryItem}>
-                                <Text style={styles.pointsSummaryLabel}>YOU’VE INVESTED</Text>
-                                <Text style={styles.pointsSummaryValue}>
-                                  {pointsSpent.toLocaleString('en-US')}
-                                </Text>
-                                <Text style={styles.pointsSummaryUnit}>POINTS ON THIS EVENT</Text>
-                              </View>
-                              <View style={styles.pointsSummaryDivider} />
-                              <View style={styles.pointsSummaryItem}>
-                                <Text style={styles.pointsSummaryLabel}>YOUR BALANCE</Text>
-                                <Text style={styles.pointsSummaryValue}>
-                                  {availablePoints.toLocaleString('en-US')}
-                                </Text>
-                                <Text style={styles.pointsSummaryUnit}>POINTS LEFT</Text>
-                              </View>
-                            </View>
-                            <View style={styles.investmentRow}>
-                              <View style={styles.investmentInputWrap}>
-                                <Text style={styles.fieldLabel}>POINTS TO INVEST</Text>
-                                <TextInput
-                                  value={pointsToSpend}
-                                  onChangeText={(value) => setPointsToSpend(value.replace(/\D/g, ''))}
-                                  keyboardType="number-pad"
-                                  selectTextOnFocus
-                                  maxLength={9}
-                                  placeholder="1"
-                                  placeholderTextColor={AfterhoursTheme.textMuted}
-                                  style={styles.pointsInput}
-                                  accessibilityLabel="Number of points to invest"
-                                  onFocus={() => {
-                                    investmentInputFocused.current = true
-                                    scrollViewRef.current?.scrollToEnd({ animated: true })
-                                  }}
-                                  onBlur={() => {
-                                    investmentInputFocused.current = false
-                                  }}
-                                />
-                              </View>
-                              <Pressable
-                                disabled={busy || !canInvest}
-                                onPress={handleSpendPoints}
+                        ) : (
+                          <Animated.View
+                            pointerEvents={busy ? 'none' : 'auto'}
+                            style={[
+                              styles.goingCard,
+                              {
+                                opacity: goingEntrance,
+                                transform: [
+                                  {
+                                    scale: goingEntrance.interpolate({
+                                      inputRange: [0, 1],
+                                      outputRange: [0.9, 1],
+                                    }),
+                                  },
+                                ],
+                              },
+                            ]}>
+                            <LinearGradient
+                              colors={[AfterhoursTheme.lime, '#A9D400']}
+                              start={{ x: 0, y: 0 }}
+                              end={{ x: 1, y: 1 }}
+                              style={styles.goingHero}>
+                              <Animated.View
                                 style={[
-                                  styles.investButton,
-                                  (busy || !canInvest) && styles.disabled,
+                                  styles.goingCheck,
+                                  {
+                                    transform: [
+                                      {
+                                        scale: goingEntrance.interpolate({
+                                          inputRange: [0, 0.6, 1],
+                                          outputRange: [0.2, 1.15, 1],
+                                        }),
+                                      },
+                                    ],
+                                  },
                                 ]}>
-                                {busy ? (
-                                  <ActivityIndicator color={AfterhoursTheme.textDark} />
-                                ) : (
-                                  <Text style={styles.primaryButtonText}>
-                                    {canInvest
-                                      ? `INVEST ${investmentAmount.toLocaleString('en-US')} POINT${investmentAmount === 1 ? '' : 'S'}`
-                                      : 'INVEST POINTS'}
+                                <Feather name="check" size={30} color={AfterhoursTheme.lime} />
+                              </Animated.View>
+                              <Text style={styles.goingTitle}>YOU’RE GOING</Text>
+                              <Text style={styles.goingSubtitle} numberOfLines={2}>
+                                You’re on the list for {event.artist_name}
+                              </Text>
+                            </LinearGradient>
+
+                            <View style={styles.goingBody}>
+                              <View style={styles.planChips}>
+                                <PlanChip
+                                  icon="credit-card"
+                                  label={
+                                    budgetOptions.find((option) => option.value === rsvp.budget)?.label ??
+                                    'Budget not set'
+                                  }
+                                />
+                                {rsvp.arrival_time ? (
+                                  <PlanChip
+                                    icon="clock"
+                                    label={
+                                      arrivalTimeOptions.find(
+                                        (option) => option.value === rsvp.arrival_time
+                                      )?.label ?? rsvp.arrival_time.slice(0, 5)
+                                    }
+                                  />
+                                ) : null}
+                                {rsvp.answers.people ? (
+                                  <PlanChip icon="users" label={rsvp.answers.people} />
+                                ) : null}
+                              </View>
+
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityState={{ expanded: showRsvpForm }}
+                                onPress={toggleEditPlans}
+                                style={({ pressed }) => [styles.editPlansButton, pressed && styles.pressedSoft]}>
+                                <Feather
+                                  name={showRsvpForm ? 'x' : 'edit-2'}
+                                  size={13}
+                                  color={AfterhoursTheme.lime}
+                                />
+                                <Text style={styles.editPlansText}>
+                                  {showRsvpForm ? 'CLOSE' : 'EDIT MY PLANS'}
+                                </Text>
+                              </Pressable>
+                              {showRsvpForm ? <View style={styles.planForm}>{planFormContent}</View> : null}
+
+                              <View style={styles.hypeStats}>
+                                <View style={styles.hypeStatMain}>
+                                  <View style={styles.hypeLabelRow}>
+                                    <Feather name="zap" size={12} color={AfterhoursTheme.lime} />
+                                    <Text style={styles.hypeLabel}>YOUR HYPE</Text>
+                                  </View>
+                                  <View style={styles.hypeValueRow}>
+                                    <AnimatedCounter value={pointsSpent} style={styles.hypeValue} />
+                                    <Text style={styles.hypeUnit}>PTS</Text>
+                                  </View>
+                                  <Text style={styles.hypeHint}>
+                                    {pointsSpent > 0
+                                      ? 'invested in this night'
+                                      : 'Nothing invested yet. Hype it up!'}
                                   </Text>
-                                )}
+                                </View>
+                                <View style={styles.hypeStatSide}>
+                                  <View style={styles.hypeSideItem}>
+                                    <Text style={styles.hypeLabel}>EVENT TOTAL</Text>
+                                    <AnimatedCounter value={event.total_points} style={styles.hypeSideValue} />
+                                  </View>
+                                  <View style={styles.hypeSideDivider} />
+                                  <View style={styles.hypeSideItem}>
+                                    <Text style={styles.hypeLabel}>YOUR BALANCE</Text>
+                                    <AnimatedCounter value={availablePoints} style={styles.hypeSideValue} />
+                                  </View>
+                                </View>
+                              </View>
+
+                              <Pressable
+                                onPress={openOptOut}
+                                style={({ pressed }) => [styles.optOutButton, pressed && styles.pressedSoft]}>
+                                <Text style={styles.optOutText}>Can’t make it?</Text>
                               </Pressable>
                             </View>
-                            <View style={styles.balancePreview}>
-                              <Text style={styles.balancePreviewLabel}>AFTER THIS INVESTMENT</Text>
-                              <Text style={styles.balancePreviewValue}>
-                                {investmentPreview}
-                              </Text>
-                            </View>
-                          </View>
-                        ) : null}
+                          </Animated.View>
+                        )}
                       </>
                     )}
-                  </View>
-                </View>
+                </>
               )}
             </View>
           </ScrollView>
+
+          {showHypeBar && event ? (
+            <View style={[styles.hypeBar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
+              <View style={styles.hypeBarInner}>
+                <View style={styles.hypeBarInfo}>
+                  <Text style={styles.hypeBarLabel}>YOUR BALANCE</Text>
+                  <View style={styles.hypeBarValueRow}>
+                    <AnimatedCounter value={availablePoints} style={styles.hypeBarValue} />
+                    <Text style={styles.hypeBarUnit}>PTS</Text>
+                  </View>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Hype it up: invest points in this event"
+                  disabled={busy || availablePoints < 1}
+                  onPress={openHypeSheet}
+                  style={({ pressed }) => [
+                    styles.hypeBarButton,
+                    pressed && styles.bigCtaPressed,
+                    (busy || availablePoints < 1) && styles.disabled,
+                  ]}>
+                  <Feather name="zap" size={17} color={AfterhoursTheme.textDark} />
+                  <Text style={styles.hypeBarButtonText}>
+                    {availablePoints < 1 ? 'NO POINTS LEFT' : 'HYPE IT UP'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
         </KeyboardAvoidingView>
+
+        {event ? (
+          <HypeSheet
+            visible={hypeOpen}
+            eventName={event.artist_name}
+            availablePoints={availablePoints}
+            alreadyInvested={pointsSpent}
+            onConfirm={investPoints}
+            onClosed={(amount) => void handleHypeClosed(amount)}
+          />
+        ) : null}
+
+        <ConfirmDialog
+          visible={optOutOpen}
+          icon="log-out"
+          title="Can’t make it?"
+          message={
+            pointsSpent > 0
+              ? `We’ll take you off the list and remove your answers. The ${pointsSpent.toLocaleString('en-US')} points you invested stay with the event.`
+              : 'We’ll take you off the list and remove your answers. You can join again anytime before the event starts.'
+          }
+          confirmLabel="YES, I’M OUT"
+          cancelLabel="KEEP MY SPOT"
+          destructive
+          busy={optOutBusy}
+          error={optOutError}
+          onConfirm={() => void handleOptOut()}
+          onCancel={() => {
+            if (optOutBusy) return
+            haptics.light()
+            setOptOutOpen(false)
+          }}
+        />
       </SafeAreaView>
     </GraffitiBackground>
   )
@@ -1143,7 +1287,7 @@ function InfoRow({
   label,
   value,
 }: {
-  icon: 'calendar' | 'map-pin'
+  icon: 'calendar' | 'map-pin' | 'music'
   label: string
   value: string
 }) {
@@ -1156,6 +1300,23 @@ function InfoRow({
         <Text style={styles.infoLabel}>{label}</Text>
         <Text style={styles.infoValue}>{value}</Text>
       </View>
+    </View>
+  )
+}
+
+function PlanChip({
+  icon,
+  label,
+}: {
+  icon: React.ComponentProps<typeof Feather>['name']
+  label: string
+}) {
+  return (
+    <View style={styles.planChip}>
+      <Feather name={icon} size={12} color={AfterhoursTheme.lime} />
+      <Text style={styles.planChipText} numberOfLines={1}>
+        {label}
+      </Text>
     </View>
   )
 }
@@ -1177,7 +1338,10 @@ function QuestionAnswerField({
           {(question.options ?? []).map((option) => (
             <Pressable
               key={option}
-              onPress={() => onChange(option)}
+              onPress={() => {
+                haptics.selection()
+                onChange(option)
+              }}
               style={[styles.answerOption, value === option && styles.answerOptionSelected]}>
               <Text
                 style={[
@@ -1326,22 +1490,182 @@ const styles = StyleSheet.create({
   error: { color: '#FF8888' },
   success: { color: AfterhoursTheme.lime },
   actionCard: {
+    backgroundColor: AfterhoursTheme.surface,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    borderRadius: 20,
+    padding: 18,
+    marginTop: 14,
+    gap: 12,
+  },
+  toastWrap: { marginTop: 14 },
+  joinHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
+  joinIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 0, 0.35)',
+    backgroundColor: 'rgba(212, 255, 0, 0.08)',
+  },
+  joinHeaderText: { flex: 1, gap: 3 },
+  joinTitle: { color: AfterhoursTheme.textPrimary, fontSize: 20, fontWeight: '900', letterSpacing: 0.2 },
+  bigCta: {
+    minHeight: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 6,
+    borderRadius: 16,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  bigCtaPressed: { backgroundColor: AfterhoursTheme.limePressed, transform: [{ scale: 0.98 }] },
+  bigCtaText: { color: AfterhoursTheme.textDark, fontSize: 15, fontWeight: '900', letterSpacing: 1 },
+  pressedSoft: { opacity: 0.65 },
+  goingCard: {
+    marginTop: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 0, 0.45)',
+    backgroundColor: AfterhoursTheme.surface,
+    overflow: 'hidden',
+  },
+  goingHero: { alignItems: 'center', paddingTop: 24, paddingBottom: 22, paddingHorizontal: 18 },
+  goingCheck: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: AfterhoursTheme.textDark,
+    marginBottom: 12,
+  },
+  goingTitle: {
+    color: AfterhoursTheme.textDark,
+    fontSize: 32,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  goingSubtitle: {
+    color: 'rgba(10, 10, 10, 0.72)',
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginTop: 3,
+  },
+  goingBody: { padding: 18, gap: 14 },
+  planChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  planChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '100%',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
     backgroundColor: AfterhoursTheme.surfaceElevated,
     borderWidth: 1,
     borderColor: AfterhoursTheme.border,
-    borderRadius: 14,
-    padding: 14,
-    marginTop: 15,
-    gap: 10,
   },
-  actionTitle: { color: AfterhoursTheme.textPrimary, fontSize: 12, fontWeight: '900', letterSpacing: 0.8 },
-  actionHint: { color: AfterhoursTheme.textSecondary, fontSize: 12, lineHeight: 17 },
-  planSummaryButton: {
+  planChipText: { color: AfterhoursTheme.textPrimary, fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  editPlansButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    alignSelf: 'flex-start',
+    gap: 7,
+    paddingVertical: 4,
   },
+  editPlansText: { color: AfterhoursTheme.lime, fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
+  hypeStats: {
+    flexDirection: 'row',
+    gap: 10,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: '#101010',
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+  },
+  hypeStatMain: { flex: 1.3, justifyContent: 'center', gap: 2 },
+  hypeLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  hypeLabel: { color: AfterhoursTheme.textSecondary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  hypeValueRow: { flexDirection: 'row', alignItems: 'baseline', gap: 5 },
+  hypeValue: {
+    color: AfterhoursTheme.lime,
+    fontSize: 44,
+    fontWeight: '900',
+    letterSpacing: -1.2,
+    fontVariant: ['tabular-nums'],
+  },
+  hypeUnit: { color: AfterhoursTheme.textPrimary, fontSize: 14, fontWeight: '900' },
+  hypeHint: { color: AfterhoursTheme.textSecondary, fontSize: 11, fontWeight: '600' },
+  hypeStatSide: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: 9,
+    paddingLeft: 12,
+    borderLeftWidth: 1,
+    borderLeftColor: AfterhoursTheme.border,
+  },
+  hypeSideItem: { gap: 2 },
+  hypeSideDivider: { height: 1, backgroundColor: AfterhoursTheme.border },
+  hypeSideValue: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 18,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  optOutButton: { alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 12 },
+  optOutText: {
+    color: AfterhoursTheme.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
+  hypeBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: 12,
+    paddingHorizontal: 16,
+    backgroundColor: 'rgba(10, 10, 10, 0.94)',
+    borderTopWidth: 1,
+    borderTopColor: AfterhoursTheme.border,
+  },
+  hypeBarInner: {
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  hypeBarInfo: { flex: 1, gap: 1 },
+  hypeBarLabel: { color: AfterhoursTheme.textSecondary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  hypeBarValueRow: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
+  hypeBarValue: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 22,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  hypeBarUnit: { color: AfterhoursTheme.lime, fontSize: 11, fontWeight: '900' },
+  hypeBarButton: {
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 22,
+    borderRadius: 16,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  hypeBarButtonText: { color: AfterhoursTheme.textDark, fontSize: 14, fontWeight: '900', letterSpacing: 0.9 },
+  actionTitle: { color: AfterhoursTheme.textPrimary, fontSize: 12, fontWeight: '900', letterSpacing: 0.8 },
+  actionHint: { color: AfterhoursTheme.textSecondary, fontSize: 12, lineHeight: 17 },
   scheduledHeader: {
     flexDirection: 'row',
     marginBottom: 10,
@@ -1363,19 +1687,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.7,
   },
-  planSummary: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  planIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: AfterhoursTheme.lime,
-  },
-  planSummaryText: { flex: 1, gap: 3 },
   planForm: { gap: 10, paddingTop: 6 },
-  cancelEditButton: { alignItems: 'center', paddingVertical: 5 },
-  cancelEditText: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '800' },
   primaryButton: {
     minHeight: 44,
     alignItems: 'center',
@@ -1454,90 +1766,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     fontSize: 13,
   },
-  pointsSummary: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: AfterhoursTheme.border,
-    backgroundColor: '#111111',
-    paddingVertical: 13,
-  },
-  pointsSummaryItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  pointsSummaryLabel: {
-    color: AfterhoursTheme.textSecondary,
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.55,
-    textAlign: 'center',
-  },
-  pointsSummaryValue: {
-    color: AfterhoursTheme.lime,
-    fontSize: 27,
-    fontWeight: '900',
-    fontVariant: ['tabular-nums'],
-  },
-  pointsSummaryUnit: {
-    color: AfterhoursTheme.textPrimary,
-    fontSize: 8,
-    fontWeight: '800',
-    letterSpacing: 0.45,
-    textAlign: 'center',
-  },
-  pointsSummaryDivider: { width: 1, backgroundColor: AfterhoursTheme.border, marginVertical: 2 },
-  investmentRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
-  investmentInputWrap: { gap: 7 },
-  pointsInput: {
-    width: 112,
-    minHeight: 62,
-    color: AfterhoursTheme.textPrimary,
-    textAlign: 'center',
-    backgroundColor: '#141414',
-    borderWidth: 1,
-    borderColor: AfterhoursTheme.lime,
-    borderRadius: 12,
-    fontSize: 29,
-    fontWeight: '900',
-    fontVariant: ['tabular-nums'],
-  },
-  investButton: {
-    flex: 1,
-    minHeight: 62,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: AfterhoursTheme.lime,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-  },
-  balancePreview: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  balancePreviewLabel: {
-    color: AfterhoursTheme.textSecondary,
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.45,
-  },
-  balancePreviewValue: {
-    color: AfterhoursTheme.textPrimary,
-    fontSize: 10,
-    fontWeight: '900',
-    textAlign: 'right',
-  },
   businessHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
+  businessHeaderTitle: { flex: 1, minWidth: 0 },
   thresholdPill: {
+    flexShrink: 0,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,

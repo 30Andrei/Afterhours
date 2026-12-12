@@ -17,11 +17,8 @@ import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { EventListCard } from '@/components/events/EventListCard'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { AfterhoursTheme } from '@/constants/Colors'
-import {
-  fetchEventSummariesByIds,
-  fetchEventsByCreatorId,
-  type EventSummary,
-} from '@/lib/events'
+import { type EventSummary } from '@/lib/events'
+import { fetchProfileEvents, type ProfileVotedEvent } from '@/lib/profile-events'
 import { supabase } from '@/lib/supabase'
 import { LogoHeader } from '@/components/LogoHeader'
 
@@ -31,14 +28,10 @@ type PublicProfile = {
   points: number
 }
 
-type VotedEvent = EventSummary & {
-  points_spent: number
-}
-
 type ProfileFeedItem =
   | { id: string; kind: 'heading'; title: string; subtitle?: string }
   | { id: string; kind: 'organized'; event: EventSummary }
-  | { id: string; kind: 'voted'; event: VotedEvent }
+  | { id: string; kind: 'voted'; event: ProfileVotedEvent }
   | { id: string; kind: 'empty'; message: string }
 
 const promoterRanks = [
@@ -58,7 +51,7 @@ export default function UserProfileScreen() {
   const profileId = Array.isArray(id) ? id[0] : id
   const [profile, setProfile] = useState<PublicProfile | null>(null)
   const [events, setEvents] = useState<EventSummary[]>([])
-  const [votedEvents, setVotedEvents] = useState<VotedEvent[]>([])
+  const [votedEvents, setVotedEvents] = useState<ProfileVotedEvent[]>([])
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -87,43 +80,24 @@ export default function UserProfileScreen() {
       setError(null)
 
       try {
-        const [profileResult, profileEvents, votesResult] = await Promise.all([
+        const [profileResult, profileEvents] = await Promise.all([
           supabase
             .from('profiles')
             .select('username, avatar_path, points')
             .eq('id', profileId)
             .maybeSingle(),
-          fetchEventsByCreatorId(profileId),
-          supabase
-            .from('event_votes')
-            .select('event_id, points_spent')
-            .eq('user_id', profileId),
+          fetchProfileEvents(profileId),
         ])
 
         if (currentRequestId !== requestId.current) return
         if (profileResult.error) throw profileResult.error
-        if (votesResult.error) throw votesResult.error
         if (!profileResult.data) throw new Error('This user profile could not be found.')
 
-        const voteRows = votesResult.data ?? []
-        const votedEventSummaries = await fetchEventSummariesByIds(
-          voteRows.map((vote) => vote.event_id)
-        )
         if (currentRequestId !== requestId.current) return
-        const pointsByEventId = new Map(
-          voteRows.map((vote) => [vote.event_id, vote.points_spent])
-        )
-        const nextVotedEvents = votedEventSummaries.map((event) => {
-          const pointsSpent = pointsByEventId.get(event.id)
-          if (pointsSpent === undefined) {
-            throw new Error(`Could not load points invested for event ${event.id}.`)
-          }
-          return { ...event, points_spent: pointsSpent }
-        })
 
         setProfile(profileResult.data as PublicProfile)
-        setEvents(profileEvents)
-        setVotedEvents(nextVotedEvents)
+        setEvents(profileEvents.organizedEvents)
+        setVotedEvents(profileEvents.votedEvents)
       } catch (caught) {
         if (currentRequestId !== requestId.current) return
         console.error('[UserProfileScreen] Could not load profile:', caught)

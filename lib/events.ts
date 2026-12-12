@@ -37,11 +37,24 @@ export type MapCoordinate = {
 const eventColumns = "*";
 
 export const EVENT_SEARCH_RADIUS_KM = 100
-export const BUSINESS_VOTE_THRESHOLD = 10
+export const BUSINESS_VOTE_THRESHOLD_MIN = 50
+export const BUSINESS_VOTE_THRESHOLD_MAX = 500
+export const BUSINESS_VOTE_THRESHOLD_STEP = 10
+export const DEFAULT_BUSINESS_VOTE_THRESHOLD = BUSINESS_VOTE_THRESHOLD_MIN
 export const HYPED_POINTS_THRESHOLD = 100
 
 const EVENT_PAGE_SIZE = 500
 const EARTH_RADIUS_KM = 6371.0088
+
+export function isValidBusinessVoteThreshold(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= BUSINESS_VOTE_THRESHOLD_MIN &&
+    value <= BUSINESS_VOTE_THRESHOLD_MAX &&
+    (value - BUSINESS_VOTE_THRESHOLD_MIN) % BUSINESS_VOTE_THRESHOLD_STEP === 0
+  )
+}
 
 function getBoundingBox(center: MapCoordinate, radiusKm: number) {
   const angularRadius = radiusKm / EARTH_RADIUS_KM
@@ -244,6 +257,26 @@ export async function fetchEventsByCreatorId(creatorId: string): Promise<EventSu
   }
 
   return rows.map(toEventSummary)
+}
+
+/** IDs of the events the user has marked "I'm going" on (has an RSVP for). */
+export async function fetchGoingEventIds(userId: string): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from('event_rsvps')
+    .select('event_id')
+    .eq('user_id', userId)
+
+  if (error) throw error
+  return new Set(((data ?? []) as { event_id: string }[]).map((row) => row.event_id))
+}
+
+/**
+ * Withdraws the signed-in user's "I'm going" for an upcoming event. Their budget and answers
+ * are deleted so business demand data stays accurate; invested points stay on the event.
+ */
+export async function cancelEventRsvp(eventId: string): Promise<void> {
+  const { error } = await supabase.rpc('cancel_event_rsvp', { p_event_id: eventId })
+  if (error) throw error
 }
 
 export function parseMapMessage(value: unknown): MapCoordinate | null {
