@@ -435,14 +435,7 @@ export default function UserProfileScreen() {
 
               return (
                 <View style={styles.votedEventRow}>
-                  <EventListCard event={item.event} onPress={handleOpenEvent} />
-                  <View style={styles.backingBadge}>
-                    <Feather name="zap" size={13} color={AfterhoursTheme.lime} />
-                    <Text style={styles.backingText}>
-                      @{profile.username} backed this night with{' '}
-                      {item.event.points_spent.toLocaleString('en-US')} pts
-                    </Text>
-                  </View>
+                  <EventListCard event={item.event} onPress={handleOpenEvent} text={profile.username + " backed with " + item.event.points_spent.toLocaleString('en-US') + " pts"}/>
                 </View>
               )
             }}

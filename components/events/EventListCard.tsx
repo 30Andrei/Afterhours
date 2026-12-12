@@ -1,5 +1,5 @@
 import { Feather } from '@expo/vector-icons'
-import React, { PureComponent } from 'react'
+import React from 'react'
 import { Image, Pressable, StyleSheet, Text, View, type PressableStateCallbackType } from 'react-native'
 
 import { FriendsGoingBadge } from '@/components/social/FriendsGoing'
