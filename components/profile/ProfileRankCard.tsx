@@ -5,7 +5,7 @@ import { AfterhoursTheme } from '@/constants/Colors'
 import { getProfilePointRank } from '@/lib/profile-ranks'
 
 type ProfileRankCardProps =
-  | { pointsSpent: number; display?: 'full' | 'compact' }
+  | { pointsSpent: number; display?: 'full' | 'compact'; embedded?: boolean }
   | { display: 'business' }
 
 export function ProfileRankCard(props: ProfileRankCardProps) {
@@ -24,7 +24,7 @@ export function ProfileRankCard(props: ProfileRankCardProps) {
 
   return (
     <View
-      style={styles.card}
+      style={[styles.card, props.embedded && styles.cardEmbedded]}
       accessibilityLabel={`${rank.name}, ${rank.totalPointsSpent.toLocaleString('en-US')} points spent`}>
       <View style={styles.header}>
         <View style={[styles.badge, { backgroundColor: rank.badgeBackground }]}>
@@ -118,6 +118,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(212, 255, 0, 0.3)',
     backgroundColor: AfterhoursTheme.surfaceElevated,
+  },
+  cardEmbedded: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 12,
+    borderRadius: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
   },
   header: {
     flexDirection: 'row',

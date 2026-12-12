@@ -163,7 +163,7 @@ export function CountyCityPicker({
               color={county ? AfterhoursTheme.lime : AfterhoursTheme.textMuted}
             />
             <Text style={[styles.triggerText, !county && styles.placeholderText]}>
-              {county || 'Alege județul...'}
+              {county || 'Select the county...'}
             </Text>
           </View>
           <Feather name="chevron-down" size={16} color={AfterhoursTheme.textSecondary} />
@@ -190,8 +190,8 @@ export function CountyCityPicker({
             />
             <Text style={[styles.triggerText, !city && styles.placeholderText]}>
               {!selectedCountyDef
-                ? 'Selectează mai întâi județul'
-                : city || 'Alege orașul...'}
+                ? 'Select the county first'
+                : city || 'Select the city...'}
             </Text>
           </View>
           <Feather name="chevron-down" size={16} color={AfterhoursTheme.textSecondary} />
@@ -566,8 +566,8 @@ const styles = StyleSheet.create({
 export function BusinessLocationsPicker({
   locations,
   onChange,
-  title = 'ORAȘE DE ACTIVITATE',
-  subtitle = 'Selectează județul și orașul. Apasă + pentru a adăuga mai multe orașe.',
+  title = 'OPERATING CITIES',
+  subtitle = 'Select the county and the city. Click on + to add more cities',
 }: {
   locations: BusinessLocationItem[]
   onChange: (next: BusinessLocationItem[]) => void
@@ -598,14 +598,14 @@ export function BusinessLocationsPicker({
         <View key={item.id} style={styles.locationCard}>
           {locations.length > 1 ? (
             <View style={styles.locationCardHeader}>
-              <Text style={styles.locationBadge}>LOCAȚIE #{index + 1}</Text>
+              <Text style={styles.locationBadge}>LOCATION #{index + 1}</Text>
               <Pressable
                 onPress={() => handleRemoveRow(item.id)}
                 accessibilityRole="button"
                 accessibilityLabel={`Elimină locația ${index + 1}`}
                 style={styles.removeRowButton}>
                 <Feather name="trash-2" size={12} color="#FF8888" />
-                <Text style={styles.removeRowText}>ȘTERGE</Text>
+                <Text style={styles.removeRowText}>DELETE</Text>
               </Pressable>
             </View>
           ) : null}
@@ -622,7 +622,7 @@ export function BusinessLocationsPicker({
       <Pressable
         onPress={handleAddRow}
         accessibilityRole="button"
-        accessibilityLabel="Adaugă încă un județ și oraș"
+        accessibilityLabel="Add more counties and cities"
         style={({ pressed }) => [
           styles.addLocationButton,
           pressed && styles.addLocationButtonPressed,
@@ -630,7 +630,7 @@ export function BusinessLocationsPicker({
         <View style={styles.addLocationIcon}>
           <Feather name="plus" size={14} color={AfterhoursTheme.textDark} />
         </View>
-        <Text style={styles.addLocationText}>ADAUGĂ JUDEȚ ȘI ORAȘ</Text>
+        <Text style={styles.addLocationText}>ADD COUNTY AND CITY</Text>
       </Pressable>
     </View>
   )

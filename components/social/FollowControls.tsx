@@ -3,6 +3,7 @@ import { router } from 'expo-router'
 import React, { useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 
+import { ProfileRankCard } from '@/components/profile/ProfileRankCard'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { followProfile, unfollowProfile, type FollowListKind } from '@/lib/follows'
@@ -96,6 +97,7 @@ export function FollowStats({
   following,
   showFollowing = true,
   bare = false,
+  pointsSpent,
 }: {
   profileId: string
   followers: number | null
@@ -104,19 +106,32 @@ export function FollowStats({
   showFollowing?: boolean
   /** Drop the box styling, for use inside another card. */
   bare?: boolean
+  /** When provided for the logged-in user's own profile, renders ProfileRankCard underneath. */
+  pointsSpent?: number
 }) {
+  const { session, isBusiness } = useAuth()
+  const showRank = session?.user.id === profileId && !isBusiness && typeof pointsSpent === 'number'
+
   const open = (tab: FollowListKind) => {
     haptics.selection()
     router.push({ pathname: '/follows/[id]', params: { id: profileId, tab } })
   }
 
   return (
-    <View style={[styles.stats, bare && styles.statsBare]}>
-      <StatItem label="FOLLOWERS" value={followers} onPress={() => open('followers')} />
-      {showFollowing ? (
+    <View style={[styles.statsCard, bare && styles.statsBare]}>
+      <View style={styles.statsRow}>
+        <StatItem label="FOLLOWERS" value={followers} onPress={() => open('followers')} />
+        {showFollowing ? (
+          <>
+            <View style={styles.statDivider} />
+            <StatItem label="FOLLOWING" value={following} onPress={() => open('following')} />
+          </>
+        ) : null}
+      </View>
+      {showRank ? (
         <>
-          <View style={styles.statDivider} />
-          <StatItem label="FOLLOWING" value={following} onPress={() => open('following')} />
+          <View style={styles.rankDivider} />
+          <ProfileRankCard pointsSpent={pointsSpent} embedded />
         </>
       ) : null}
     </View>
@@ -166,16 +181,24 @@ const styles = StyleSheet.create({
   compactText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.6 },
   followText: { color: AfterhoursTheme.textDark },
   followingText: { color: AfterhoursTheme.lime },
-  stats: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  statsCard: {
     alignSelf: 'stretch',
-    justifyContent: 'center',
     borderRadius: 14,
     borderWidth: 1,
     borderColor: AfterhoursTheme.border,
     backgroundColor: AfterhoursTheme.surfaceElevated,
+    overflow: 'hidden',
+  },
+  statsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingVertical: 10,
+  },
+  rankDivider: {
+    height: 1,
+    alignSelf: 'stretch',
+    backgroundColor: AfterhoursTheme.border,
   },
   statsBare: { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent', paddingVertical: 0 },
   stat: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: 2 },
