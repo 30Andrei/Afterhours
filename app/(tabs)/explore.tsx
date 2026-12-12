@@ -48,13 +48,58 @@ export default function ExploreTabScreen() {
   const activeFilterCount = countActiveFilters(filters)
   const displayedEvents = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
-    if (!query) return events
+    const startOfSelectedDate = filters.startDate
+      ? new Date(
+          filters.startDate.getFullYear(),
+          filters.startDate.getMonth(),
+          filters.startDate.getDate()
+        ).getTime()
+      : null
+    const endOfSelectedDate = filters.startDate
+      ? new Date(
+          filters.startDate.getFullYear(),
+          filters.startDate.getMonth(),
+          filters.startDate.getDate() + 1
+        ).getTime()
+      : null
+    const parsedMinPrice = filters.minPrice !== '' ? Number(filters.minPrice) : null
+    const hasMinPrice = parsedMinPrice !== null && !Number.isNaN(parsedMinPrice)
 
-    return events.filter((event) =>
-      [event.artist_name, event.venue_name, event.genre]
-        .some((value) => value.toLowerCase().includes(query))
-    )
-  }, [events, searchQuery])
+    return events.filter((event) => {
+      if (query) {
+        const matchesQuery = [event.artist_name, event.venue_name, event.genre].some((value) =>
+          value.toLowerCase().includes(query)
+        )
+        if (!matchesQuery) return false
+      }
+
+      if (startOfSelectedDate !== null && endOfSelectedDate !== null) {
+        const eventTime = new Date(event.event_at).getTime()
+        if (
+          Number.isNaN(eventTime) ||
+          eventTime < startOfSelectedDate ||
+          eventTime >= endOfSelectedDate
+        ) {
+          return false
+        }
+      }
+
+      if (hasMinPrice) {
+        const eventPrice = (event as { price?: number | null }).price
+        if (typeof eventPrice === 'number' && eventPrice < parsedMinPrice) return false
+      }
+
+      if (filters.genres.length > 0) {
+        const eventGenre = event.genre.toLowerCase()
+        const matchesGenre = filters.genres.some(
+          (g) => g.id === event.genre_id || g.genre.toLowerCase() === eventGenre
+        )
+        if (!matchesGenre) return false
+      }
+
+      return true
+    })
+  }, [events, filters, searchQuery])
 
   const handleRefresh = async () => {
     if (refreshing) return

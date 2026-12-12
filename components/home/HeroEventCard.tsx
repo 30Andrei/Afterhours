@@ -73,7 +73,7 @@ export function HeroEventCard({
               (event.scheduled || isHypedEvent(event)) && styles.genrePillWithScheduled,
             ]}>
             <Feather name="music" size={12} color={AfterhoursTheme.lime} />
-            <Text style={styles.statsText}>{event.genre}</Text>
+            <Text style={styles.statsText}>{event.genre.toUpperCase()}</Text>
           </View>
 
           {event.scheduled ? (
