@@ -26,6 +26,7 @@ import { useAuth, type AccountType } from '@/lib/auth-context'
 import { supabase } from '@/lib/supabase'
 import { ButonPrimary } from '../ButonPrimary'
 import { haptics } from '@/lib/haptics'
+import { markTutorialPending } from '@/lib/tutorial'
 
 const PrimaryButton = ButonPrimary as unknown as React.ComponentType<{
   onPress?: () => void
@@ -159,6 +160,11 @@ export function AuthPanel() {
             },
           },
         })
+
+        // New regular (non-business) accounts get the app tour on their first sign-in.
+        if (!error && !isBusinessRegister && data.user) {
+          await markTutorialPending(data.user.id)
+        }
 
         if (error) {
           const likelyDuplicate =

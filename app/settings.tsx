@@ -8,9 +8,11 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { haptics, setHapticsEnabled, useHapticsEnabled } from '@/lib/haptics'
+import { useTutorial } from '@/lib/tutorial'
 
 export default function SettingsScreen() {
   const hapticsEnabled = useHapticsEnabled()
+  const { available: tourAvailable, start: startTour } = useTutorial()
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const handleBack = () => {
@@ -29,6 +31,12 @@ export default function SettingsScreen() {
       console.error('[SettingsScreen] Could not save the haptics setting:', caught)
       setSaveError('Your choice applies now, but could not be saved for next time.')
     }
+  }
+
+  const handleReplayTour = () => {
+    haptics.medium()
+    // The tour's first step navigates back to Home, which closes Settings.
+    startTour()
   }
 
   return (
@@ -78,6 +86,30 @@ export default function SettingsScreen() {
             </View>
           </View>
           {saveError ? <Text style={styles.error}>{saveError}</Text> : null}
+
+          {tourAvailable ? (
+            <>
+              <Text style={[styles.sectionLabel, styles.sectionSpacing]}>HELP</Text>
+              <View style={styles.group}>
+                <Pressable
+                  onPress={handleReplayTour}
+                  accessibilityRole="button"
+                  accessibilityLabel="Replay the app tour"
+                  style={({ pressed }) => [styles.rowMain, styles.rowFull, pressed && styles.rowPressed]}>
+                  <View style={styles.rowIcon}>
+                    <Feather name="compass" size={18} color={AfterhoursTheme.lime} />
+                  </View>
+                  <View style={styles.rowText}>
+                    <Text style={styles.rowTitle}>Replay the app tour</Text>
+                    <Text style={styles.rowHint}>
+                      A quick walk through the tabs and features that matter most.
+                    </Text>
+                  </View>
+                  <Feather name="chevron-right" size={18} color={AfterhoursTheme.textSecondary} />
+                </Pressable>
+              </View>
+            </>
+          ) : null}
         </ScrollView>
       </SafeAreaView>
     </GraffitiBackground>
@@ -119,7 +151,9 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingRight: 14 },
   rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, paddingRight: 0 },
+  rowFull: { paddingRight: 14 },
   rowPressed: { opacity: 0.7 },
+  sectionSpacing: { marginTop: 24 },
   rowIcon: {
     width: 38,
     height: 38,
