@@ -1043,6 +1043,19 @@ export default function EventDetailsScreen() {
                   </View>
                 ) : null}
 
+                    {isBusiness && !event.scheduled ? (
+                      <Pressable
+                        onPress={() => {
+                          haptics.selection()
+                          router.push({ pathname: '/event-analytics/[id]', params: { id: event.id } })
+                        }}
+                        style={({ pressed }) => [styles.analyticsButton, pressed && styles.pressedSoft]}>
+                        <Feather name="bar-chart-2" size={16} color={AfterhoursTheme.lime} />
+                        <Text style={styles.analyticsButtonText}>VIEW ANALYTICS</Text>
+                        <Feather name="chevron-right" size={16} color={AfterhoursTheme.textSecondary} />
+                      </Pressable>
+                    ) : null}
+
                     {event.scheduled ? (
                       <View style={styles.actionCard}>
                         <View style={styles.scheduledHeader}>
@@ -1851,6 +1864,25 @@ const styles = StyleSheet.create({
   bigCtaPressed: { backgroundColor: AfterhoursTheme.limePressed, transform: [{ scale: 0.98 }] },
   bigCtaText: { color: AfterhoursTheme.textDark, fontSize: 15, fontWeight: '900', letterSpacing: 1 },
   pressedSoft: { opacity: 0.65 },
+  analyticsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: AfterhoursTheme.surface,
+  },
+  analyticsButtonText: {
+    flex: 1,
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
   goingCard: {
     marginTop: 14,
     borderRadius: 20,
