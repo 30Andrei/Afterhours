@@ -1106,7 +1106,7 @@ export default function EventDetailsScreen() {
                             }
                             style={styles.hostIdentity}>
                             <View style={styles.hostIcon}>
-                              <Feather name="briefcase" size={16} color={AfterhoursTheme.textDark} />
+                              <Feather name="speaker" size={16} color={AfterhoursTheme.textDark} />
                             </View>
                             <View style={{ flex: 1 }}>
                               <Text style={styles.hostEyebrow}>HOSTED BY</Text>
@@ -2173,6 +2173,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     gap: 4,
+    marginTop: 14,
     marginBottom: 14,
   },
   hypeStatMain: { flex: 1.3, justifyContent: 'center', gap: 2 },
