@@ -817,19 +817,6 @@ export function AccountPanel({ profile }: { profile: Profile }) {
               <Feather name="x" size={16} color={AfterhoursTheme.textSecondary} />
             </Pressable>
 
-            <View style={styles.modalIconStage}>
-              <View style={styles.modalHaloOuter} />
-              <View style={styles.modalHaloInner} />
-              <View style={styles.modalIcon}>
-                <Feather name="star" size={30} color={AfterhoursTheme.textDark} />
-              </View>
-            </View>
-
-            <View style={styles.modalSoonPill}>
-              <View style={styles.modalSoonDot} />
-              <Text style={styles.modalSoonText}>SHOP</Text>
-            </View>
-
             {mockPurchaseComplete ? (
               <>
                 <View style={styles.modalSuccessIcon}>
