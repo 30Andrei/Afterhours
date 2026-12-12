@@ -83,6 +83,8 @@ type EventRsvp = {
   unforgettable: string | null
 }
 
+const JOIN_COST_POINTS = 5
+
 type DemandSummary = {
   total_rsvps: number
   budget_counts: Record<string, number>
@@ -506,6 +508,10 @@ export default function EventDetailsScreen() {
       setNotice('Tell the organizer what would make the event unforgettable.', true)
       return
     }
+    if (!rsvp && availablePoints < JOIN_COST_POINTS) {
+      setNotice(`You need at least ${JOIN_COST_POINTS} points to join this event.`, true)
+      return
+    }
 
     if (actionLock.current) return
     actionLock.current = true
@@ -525,6 +531,34 @@ export default function EventDetailsScreen() {
       if (error) throw error
 
       const wasGoing = rsvp !== null
+      if (!wasGoing) {
+        const { data: remainingPoints, error: spendError } = await supabase.rpc(
+          'spend_event_points',
+          {
+            p_event_id: event.id,
+            p_points: JOIN_COST_POINTS,
+          }
+        )
+        if (spendError) {
+          try {
+            await cancelEventRsvp(event.id)
+          } catch (caught) {
+            console.error('[EventDetailsScreen] Could not roll back RSVP:', caught)
+          }
+          throw new Error(spendError.message)
+        }
+        setBalanceOverride(
+          typeof remainingPoints === 'number'
+            ? remainingPoints
+            : Math.max(0, availablePoints - JOIN_COST_POINTS)
+        )
+        setPointsSpent((current) => current + JOIN_COST_POINTS)
+        setEvent((current) =>
+          current
+            ? { ...current, total_points: current.total_points + JOIN_COST_POINTS }
+            : current
+        )
+      }
       setRsvp({
         budget,
         answers: { ...submittedAnswers, people: peopleAnswer },
@@ -1465,7 +1499,8 @@ export default function EventDetailsScreen() {
                               <View style={styles.joinHeaderText}>
                                 <Text style={styles.joinTitle}>ARE YOU GOING?</Text>
                                 <Text style={styles.actionHint}>
-                                  Tell the organizer your plans, then lock in your spot.
+                                  Tell the organizer your plans, then lock in your spot for 5 points.
+                                  Points are not refunded if you opt out.
                                 </Text>
                               </View>
                             </View>
@@ -1486,7 +1521,9 @@ export default function EventDetailsScreen() {
                               ) : (
                                 <>
                                   <Feather name="check" size={18} color={AfterhoursTheme.textDark} />
-                                  <Text style={styles.bigCtaText}>I’M GOING</Text>
+                                  <Text style={styles.bigCtaText}>
+                                    I’M GOING · {JOIN_COST_POINTS} PTS
+                                  </Text>
                                 </>
                               )}
                             </Pressable>
