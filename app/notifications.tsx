@@ -14,7 +14,6 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
-import { PointsIcon } from '@/components/PointsIcon'
 import { SocialAvatar } from '@/components/social/SocialAvatar'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
@@ -66,7 +65,7 @@ function NotificationCard({
       ]}>
       <View style={styles.icon}>
         {isPoints ? (
-          <PointsIcon size={18} />
+          <Feather name="award" size={18} color={AfterhoursTheme.textDark} />
         ) : (
           <Feather name="map-pin" size={18} color={AfterhoursTheme.textDark} />
         )}
