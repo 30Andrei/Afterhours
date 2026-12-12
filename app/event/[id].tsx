@@ -134,6 +134,7 @@ export default function EventDetailsScreen() {
   const [arrivalTime, setArrivalTime] = useState('')
   const [vitpTickets, setVitpTickets] = useState<boolean | null>(null)
   const [unforgettable, setUnforgettable] = useState('')
+  const [showAllUnforgettable, setShowAllUnforgettable] = useState(false)
   const [hypeOpen, setHypeOpen] = useState(false)
   const [optOutOpen, setOptOutOpen] = useState(false)
   const [optOutBusy, setOptOutBusy] = useState(false)
@@ -1061,7 +1062,7 @@ export default function EventDetailsScreen() {
                         <View style={styles.scheduledHeader}>
                           <View style={styles.scheduledDetailBadge}>
                             <Feather name="tag" size={13} color={AfterhoursTheme.textDark} />
-                            <Text style={styles.scheduledDetailBadgeText}>SCHEDULED EVENT</Text>
+                            <Text style={styles.scheduledDetailBadgeText}>UP NEXT</Text>
                           </View>
                         </View>
                         <Text style={styles.actionTitle}>GET YOUR TICKETS</Text>
@@ -1250,15 +1251,33 @@ export default function EventDetailsScreen() {
                               subtitle="What attendees want from this event">
                               <View style={styles.demandAnswers}>
                                 {(demandSummary.unforgettable_answers ?? []).length > 0 ? (
-                                  (demandSummary.unforgettable_answers ?? []).map((answer, index) => (
-                                    <Text key={`${answer}-${index}`} style={styles.demandAnswer}>
-                                      {answer}
-                                    </Text>
-                                  ))
+                                  (demandSummary.unforgettable_answers ?? [])
+                                    .slice(0, showAllUnforgettable ? undefined : 3)
+                                    .map((answer, index) => (
+                                      <Text key={`${answer}-${index}`} style={styles.demandAnswer}>
+                                        {answer}
+                                      </Text>
+                                    ))
                                 ) : (
                                   <Text style={styles.demandEmpty}>No responses yet.</Text>
                                 )}
                               </View>
+                              {(demandSummary.unforgettable_answers?.length ?? 0) > 3 ? (
+                                <Pressable
+                                  onPress={() => setShowAllUnforgettable((current) => !current)}
+                                  style={styles.demandShowMoreButton}>
+                                  <Text style={styles.demandShowMoreText}>
+                                    {showAllUnforgettable
+                                      ? 'SHOW LESS'
+                                      : `SHOW MORE (${demandSummary.unforgettable_answers.length - 3})`}
+                                  </Text>
+                                  <Feather
+                                    name={showAllUnforgettable ? 'chevron-up' : 'chevron-down'}
+                                    size={15}
+                                    color={AfterhoursTheme.lime}
+                                  />
+                                </Pressable>
+                              ) : null}
                             </DemandSection>
                           </View>
                         ) : null}
@@ -2249,6 +2268,22 @@ const styles = StyleSheet.create({
     color: AfterhoursTheme.textSecondary,
     fontSize: 11,
     fontStyle: 'italic',
+  },
+  demandShowMoreButton: {
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+  },
+  demandShowMoreText: {
+    color: AfterhoursTheme.lime,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
   claimedBanner: {
     flexDirection: 'row',

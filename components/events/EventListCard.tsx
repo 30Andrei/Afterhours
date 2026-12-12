@@ -31,7 +31,7 @@ export function EventListCard({
           {event.scheduled ? (
             <View style={styles.scheduledBadge}>
               <Feather name="tag" size={11} color={AfterhoursTheme.textDark} />
-              <Text style={styles.scheduledBadgeText}>SCHEDULED</Text>
+              <Text style={styles.scheduledBadgeText}>UP NEXT</Text>
             </View>
           ) : isHypedEvent(event) ? (
             <View style={styles.hypedBadge}>

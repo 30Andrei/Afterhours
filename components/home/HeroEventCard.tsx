@@ -85,7 +85,7 @@ export function HeroEventCard({
           {event.scheduled ? (
             <View style={styles.scheduledPill}>
               <Feather name="tag" size={12} color={AfterhoursTheme.textDark} />
-              <Text style={styles.scheduledPillText}>SCHEDULED</Text>
+              <Text style={styles.scheduledPillText}>UP NEXT</Text>
             </View>
           ) : isHypedEvent(event) ? (
             <View style={styles.hypedPill}>
