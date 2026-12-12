@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import React from 'react';
 import { Platform, StyleSheet, View, Text, SafeAreaView, ScrollView } from 'react-native';
 
+import { ProfileTabIcon } from '@/components/navigation/ProfileTabIcon';
 import { TabSwipeArea } from '@/components/navigation/TabSwipeArea';
 import { AfterhoursTheme } from '@/constants/Colors';
 import { useAuth } from '@/lib/auth-context';
@@ -129,9 +130,8 @@ export default function TabLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'person' : 'person-outline'}
-              size={21}
+            <ProfileTabIcon
+              focused={focused}
               color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
             />
           ),
