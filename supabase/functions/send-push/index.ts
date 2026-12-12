@@ -3,8 +3,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 type NotificationRow = {
   id: string
   recipient_id: string
-  type: 'event_created' | 'event_points'
-  event_id: string
+  type: 'event_created' | 'event_points' | 'new_follower'
+  event_id: string | null
+  actor_id: string | null
   points: number | null
 }
 
@@ -28,7 +29,8 @@ type ExpoPushMessage = {
   body: string
   sound: 'default'
   data: {
-    event_id: string
+    event_id?: string
+    profile_id?: string
     notification_type: NotificationRow['type']
   }
 }
@@ -131,19 +133,26 @@ Deno.serve(async (request) => {
     }
 
     const notification = payload.record
+    if (!notification || !notification.recipient_id) {
+      return Response.json({ error: 'Invalid notification payload.' }, { status: 400 })
+    }
+
+    if (notification.type === 'new_follower') {
+      return await sendFollowerPush(supabaseAdmin, notification)
+    }
+
     if (
-      !notification ||
-      !notification.recipient_id ||
       !notification.event_id ||
       (notification.type !== 'event_created' && notification.type !== 'event_points')
     ) {
       return Response.json({ error: 'Invalid notification payload.' }, { status: 400 })
     }
+    const eventId = notification.event_id
 
     const { data: event, error: eventError } = await supabaseAdmin
       .from('events')
       .select('artist_name, venue_name, latitude, longitude')
-      .eq('id', notification.event_id)
+      .eq('id', eventId)
       .maybeSingle()
 
     if (eventError) {
@@ -193,31 +202,78 @@ Deno.serve(async (request) => {
         body,
         sound: 'default',
         data: {
-          event_id: notification.event_id,
+          event_id: eventId,
           notification_type: notification.type,
         },
       }))
 
-    if (messages.length === 0) {
-      return Response.json({ sent: 0 })
-    }
-
-    try {
-      const invalidTokens = await sendMessages(messages)
-      if (invalidTokens.length > 0) {
-        const { error: deleteError } = await supabaseAdmin
-          .from('push_tokens')
-          .delete()
-          .in('token', invalidTokens)
-
-        if (deleteError) {
-          console.error('Could not remove unregistered push tokens:', deleteError)
-        }
-      }
-    } catch (caught) {
-      console.error('Could not send Expo push notifications:', caught)
-      return Response.json({ error: 'Could not send push notifications.' }, { status: 502 })
-    }
-
-    return Response.json({ sent: messages.length })
+    return await deliver(supabaseAdmin, messages)
 })
+
+type AdminClient = ReturnType<typeof createClient>
+
+async function deliver(supabaseAdmin: AdminClient, messages: ExpoPushMessage[]) {
+  if (messages.length === 0) {
+    return Response.json({ sent: 0 })
+  }
+
+  try {
+    const invalidTokens = await sendMessages(messages)
+    if (invalidTokens.length > 0) {
+      const { error: deleteError } = await supabaseAdmin
+        .from('push_tokens')
+        .delete()
+        .in('token', invalidTokens)
+
+      if (deleteError) {
+        console.error('Could not remove unregistered push tokens:', deleteError)
+      }
+    }
+  } catch (caught) {
+    console.error('Could not send Expo push notifications:', caught)
+    return Response.json({ error: 'Could not send push notifications.' }, { status: 502 })
+  }
+
+  return Response.json({ sent: messages.length })
+}
+
+async function sendFollowerPush(supabaseAdmin: AdminClient, notification: NotificationRow) {
+  if (!notification.actor_id) return Response.json({ ignored: true })
+
+  const [actorResult, tokenResult] = await Promise.all([
+    supabaseAdmin
+      .from('profiles')
+      .select('username, account_type, organization_name')
+      .eq('id', notification.actor_id)
+      .maybeSingle(),
+    supabaseAdmin.from('push_tokens').select('token').eq('user_id', notification.recipient_id),
+  ])
+
+  if (actorResult.error || tokenResult.error) {
+    console.error('Could not prepare follower push:', actorResult.error ?? tokenResult.error)
+    return Response.json({ error: 'Could not prepare push notification.' }, { status: 500 })
+  }
+  if (!actorResult.data) return Response.json({ ignored: true })
+
+  const actor = actorResult.data as {
+    username: string
+    account_type: string | null
+    organization_name: string | null
+  }
+  const name =
+    actor.account_type === 'business' && actor.organization_name?.trim()
+      ? actor.organization_name.trim()
+      : `@${actor.username}`
+
+  const messages = ((tokenResult.data ?? []) as { token: string }[])
+    .filter((row) => /^Expo(nent)?PushToken\[/.test(row.token))
+    .map((row): ExpoPushMessage => ({
+      to: row.token,
+      title: 'New follower',
+      body: `${name} started following you`,
+      sound: 'default',
+      data: { profile_id: notification.actor_id ?? undefined, notification_type: 'new_follower' },
+    }))
+
+  return await deliver(supabaseAdmin, messages)
+}

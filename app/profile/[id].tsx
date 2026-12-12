@@ -28,7 +28,8 @@ import { LogoHeader } from '@/components/LogoHeader'
 type PublicProfile = {
   username: string
   avatar_path: string | null
-  points: number
+  /** Only loaded on your own profile. */
+  points?: number
   account_type: 'user' | 'business' | null
   organization_name: string | null
 }
@@ -56,6 +57,7 @@ export default function UserProfileScreen() {
   const profileId = Array.isArray(id) ? id[0] : id
   const { session } = useAuth()
   const viewerId = session?.user.id ?? null
+  const isOwnProfile = Boolean(viewerId && viewerId === profileId)
   const [profile, setProfile] = useState<PublicProfile | null>(null)
   const [followStats, setFollowStats] = useState<FollowStatsData | null>(null)
   const [followError, setFollowError] = useState<string | null>(null)
@@ -92,7 +94,11 @@ export default function UserProfileScreen() {
         const [profileResult, profileEvents, stats] = await Promise.all([
           supabase
             .from('profiles')
-            .select('username, avatar_path, points, account_type, organization_name')
+            .select(
+              viewerId && viewerId === profileId
+                ? 'username, avatar_path, points, account_type, organization_name'
+                : 'username, avatar_path, account_type, organization_name'
+            )
             .eq('id', profileId)
             .maybeSingle(),
           fetchProfileEvents(profileId),
@@ -109,7 +115,7 @@ export default function UserProfileScreen() {
 
         if (currentRequestId !== requestId.current) return
 
-        setProfile(profileResult.data as PublicProfile)
+        setProfile(profileResult.data as unknown as PublicProfile)
         setFollowStats(stats)
         setEvents(profileEvents.organizedEvents)
         setVotedEvents(profileEvents.votedEvents)
@@ -269,16 +275,19 @@ export default function UserProfileScreen() {
                 </Pressable>
 
                 <View style={styles.profileCard}>
-                    <View
-                      accessible
-                      accessibilityLabel={`${profile.points.toLocaleString('en-US')} points`}
-                      style={styles.pointsPill}>
-                      <Feather name="star" size={13} color={AfterhoursTheme.lime} />
-                      <Text style={styles.pointsValue}>
-                        {profile.points.toLocaleString('en-US')}
-                      </Text>
-                      <Text style={styles.pointsLabel}>PTS</Text>
-                    </View>
+                  {/* Points are private: only the owner sees their balance */}
+                  {isOwnProfile && profile.points !== undefined ? (
+                      <View
+                        accessible
+                        accessibilityLabel={`${profile.points.toLocaleString('en-US')} points`}
+                        style={styles.pointsPill}>
+                        <Feather name="star" size={13} color={AfterhoursTheme.lime} />
+                        <Text style={styles.pointsValue}>
+                          {profile.points.toLocaleString('en-US')}
+                        </Text>
+                        <Text style={styles.pointsLabel}>PTS</Text>
+                      </View>
+                  ) : null}
                   {avatarUrl ? (
                     <Image source={{ uri: avatarUrl }} style={styles.avatar} />
                   ) : (

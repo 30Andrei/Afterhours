@@ -16,6 +16,7 @@ import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
+import { socialDisplayName } from '@/lib/follows'
 import { useUserLocation } from '@/hooks/useUserLocation'
 import { useNotifications, type NotificationRecord } from '@/lib/notifications'
 import { haptics } from '@/lib/haptics'
@@ -39,14 +40,19 @@ function NotificationCard({
   const eventName = notification.event?.artist_name ?? 'an event'
   const venueName = notification.event?.venue_name
   const isPoints = notification.type === 'event_points'
-  const title = isPoints
-    ? `${notification.points ?? 0} points added to your event`
-    : `New event near you: ${eventName}`
-  const detail = isPoints
-    ? eventName
-    : venueName
-      ? `${venueName} · ${formatNotificationDate(notification.created_at)}`
-      : formatNotificationDate(notification.created_at)
+  const isFollower = notification.type === 'new_follower'
+  const title = isFollower
+    ? `${notification.actor ? socialDisplayName(notification.actor) : 'Someone'} started following you`
+    : isPoints
+      ? `${notification.points ?? 0} points added to your event`
+      : `New event near you: ${eventName}`
+  const detail = isFollower
+    ? `Tap to see their profile · ${formatNotificationDate(notification.created_at)}`
+    : isPoints
+      ? eventName
+      : venueName
+        ? `${venueName} · ${formatNotificationDate(notification.created_at)}`
+        : formatNotificationDate(notification.created_at)
 
   return (
     <Pressable
@@ -58,7 +64,7 @@ function NotificationCard({
       ]}>
       <View style={styles.icon}>
         <Feather
-          name={isPoints ? 'star' : 'map-pin'}
+          name={isFollower ? 'user-plus' : isPoints ? 'star' : 'map-pin'}
           size={18}
           color={AfterhoursTheme.textDark}
         />
@@ -105,6 +111,13 @@ export default function NotificationsScreen() {
   const handleNotificationPress = (notification: NotificationRecord) => {
     haptics.light()
     void markRead(notification.id)
+    if (notification.type === 'new_follower') {
+      if (notification.actor_id) {
+        router.push({ pathname: '/profile/[id]', params: { id: notification.actor_id } })
+      }
+      return
+    }
+    if (!notification.event_id) return
     router.push({
       pathname: '/event/[id]',
       params: { id: notification.event_id },
@@ -181,7 +194,7 @@ export default function NotificationsScreen() {
                 <View style={styles.empty}>
                   <Text style={styles.emptyTitle}>NO NOTIFICATIONS YET</Text>
                   <Text style={styles.emptyDetail}>
-                    New events near you and points added to your events will appear here.
+                    New events near you, points added to your events and new followers will appear here.
                   </Text>
                 </View>
               ) : !error ? (
