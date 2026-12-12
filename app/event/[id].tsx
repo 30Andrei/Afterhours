@@ -27,6 +27,15 @@ import { FriendsGoingBadge } from '@/components/social/FriendsGoing'
 import { AnimatedCounter } from '@/components/AnimatedCounter'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ReportSheet } from '@/components/events/ReportSheet'
+import { ClaimEventSheet } from '@/components/business/ClaimEventSheet'
+import {
+  claimEventWithDetails,
+  fetchEventHosting,
+  formatHostedDate,
+  saveClaimDetails,
+  TICKETS_TBA_LABEL,
+  type EventHosting,
+} from '@/lib/hosting'
 import {
   adminDeleteEvent,
   adminErrorMessage,
@@ -113,6 +122,8 @@ export default function EventDetailsScreen() {
     businessVoteThreshold,
     refreshProfile,
   } = useAuth()
+  const [hosting, setHosting] = useState<EventHosting | null>(null)
+  const [claimSheet, setClaimSheet] = useState<'claim' | 'edit' | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
   const [reported, setReported] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -337,6 +348,21 @@ export default function EventDetailsScreen() {
   }, [eventId, isBusiness, isBusinessPending, session?.user.id])
 
   const viewerId = session?.user.id ?? null
+  const isHost = !!hosting && !!viewerId && hosting.business_id === viewerId
+
+  const loadHosting = useCallback(async () => {
+    if (!eventId) return
+    try {
+      setHosting(await fetchEventHosting(eventId))
+    } catch (caught) {
+      console.error('[EventDetails] Could not load hosting details:', caught)
+    }
+  }, [eventId])
+
+  useEffect(() => {
+    void loadHosting()
+  }, [loadHosting])
+
   const canReport = !!viewerId && !!event && event.creator_id !== viewerId && !isAdmin
 
   useEffect(() => {
@@ -420,6 +446,7 @@ export default function EventDetailsScreen() {
       loadEvent(false),
       loadMyActivity(),
       refreshProfile(),
+      loadHosting(),
     ])
     const failedResult = results.find(
       (result): result is PromiseRejectedResult => result.status === 'rejected'
@@ -637,7 +664,7 @@ export default function EventDetailsScreen() {
 
   const handleGetTickets = async () => {
     try {
-      await Linking.openURL('https://iabilet.ro')
+      await Linking.openURL(hosting?.ticket_url ?? 'https://iabilet.ro')
     } catch (caught) {
       setNotice(caught instanceof Error ? caught.message : 'Could not open iaBilet.ro.', true)
     }
@@ -647,7 +674,7 @@ export default function EventDetailsScreen() {
     router.push('/(tabs)/profile')
   }
 
-  const handleClaimOrganization = async () => {
+  const handleClaimOrganization = () => {
     if (!event || !session || !isBusiness) return
     if (actionLock.current) return
     const participantCount = demandSummary?.total_rsvps ?? 0
@@ -658,24 +685,28 @@ export default function EventDetailsScreen() {
       )
       return
     }
+    haptics.light()
+    setClaimSheet('claim')
+  }
+
+  /** Called from the claim sheet after the business confirmed and filled in the details. */
+  const submitClaimSheet = async (hostedAt: Date | null, ticketUrl: string | null) => {
+    if (!event) return
+    if (claimSheet === 'edit') {
+      await saveClaimDetails(event.id, hostedAt, ticketUrl)
+      await loadHosting()
+      showSuccessToast('Event details updated.')
+      return
+    }
 
     actionLock.current = true
     setBusy(true)
     setFeedback(null)
     setSuccessToast(null)
     try {
-      const { error } = await supabase.rpc('claim_event_for_organization', {
-        p_event_id: event.id,
-      })
-
-      if (error) {
-        if (error.message.toLowerCase().includes('could not find the function')) {
-          throw new Error('Organization claiming is not available yet. Please try again later.')
-        }
-        throw error
-      }
-
+      await claimEventWithDetails(event.id, hostedAt, ticketUrl)
       setClaimedLocally(true)
+      await loadHosting()
       try {
         await loadMyActivity()
       } catch (caught) {
@@ -687,16 +718,12 @@ export default function EventDetailsScreen() {
         return
       }
       showSuccessToast('Your organization has claimed this event.')
-    } catch (caught) {
-      setNotice(
-        caught instanceof Error ? caught.message : 'Could not claim this event.',
-        true
-      )
     } finally {
       actionLock.current = false
       setBusy(false)
     }
   }
+
 
   const handleBack = () => {
     if (createdParam === '1') {
@@ -1054,6 +1081,70 @@ export default function EventDetailsScreen() {
                         <Text style={styles.analyticsButtonText}>VIEW ANALYTICS</Text>
                         <Feather name="chevron-right" size={16} color={AfterhoursTheme.textSecondary} />
                       </Pressable>
+                    ) : null}
+
+                    {hosting ? (
+                      <View style={styles.hostCard}>
+                        <View style={styles.hostTopRow}>
+                          <Pressable
+                            onPress={() =>
+                              router.push({ pathname: '/profile/[id]', params: { id: hosting.business_id } })
+                            }
+                            style={styles.hostIdentity}>
+                            <View style={styles.hostIcon}>
+                              <Feather name="briefcase" size={16} color={AfterhoursTheme.textDark} />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.hostEyebrow}>HOSTED BY</Text>
+                              <Text style={styles.hostName} numberOfLines={1}>
+                                {hosting.organization_name}
+                              </Text>
+                            </View>
+                          </Pressable>
+                          {isHost ? (
+                            <Pressable
+                              onPress={() => {
+                                haptics.light()
+                                setClaimSheet('edit')
+                              }}
+                              style={({ pressed }) => [styles.hostEdit, pressed && styles.pressedSoft]}
+                              accessibilityRole="button"
+                              accessibilityLabel="Edit date and ticket link">
+                              <Feather name="edit-3" size={13} color={AfterhoursTheme.lime} />
+                              <Text style={styles.hostEditText}>EDIT</Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+
+                        <View style={styles.hostRow}>
+                          <Feather
+                            name={hosting.hosted_at ? 'calendar' : 'clock'}
+                            size={15}
+                            color={hosting.hosted_at ? AfterhoursTheme.lime : '#FFC94D'}
+                          />
+                          <Text style={[styles.hostRowText, !hosting.hosted_at && styles.hostTba]}>
+                            {formatHostedDate(hosting.hosted_at)}
+                          </Text>
+                        </View>
+
+                        {hosting.ticket_url ? (
+                          <Pressable
+                            onPress={() => {
+                              haptics.light()
+                              void handleGetTickets()
+                            }}
+                            style={({ pressed }) => [styles.hostTickets, pressed && styles.bigCtaPressed]}>
+                            <Feather name="tag" size={16} color={AfterhoursTheme.textDark} />
+                            <Text style={styles.hostTicketsText}>GET TICKETS</Text>
+                            <Feather name="arrow-up-right" size={16} color={AfterhoursTheme.textDark} />
+                          </Pressable>
+                        ) : (
+                          <View style={styles.hostTicketsTba}>
+                            <Feather name="clock" size={15} color="#FFC94D" />
+                            <Text style={styles.hostTicketsTbaText}>{TICKETS_TBA_LABEL}</Text>
+                          </View>
+                        )}
+                      </View>
                     ) : null}
 
                     {event.scheduled ? (
@@ -1517,6 +1608,19 @@ export default function EventDetailsScreen() {
           />
         ) : null}
 
+        {event ? (
+          <ClaimEventSheet
+            visible={claimSheet !== null}
+            mode={claimSheet ?? 'claim'}
+            eventName={event.artist_name}
+            suggestedDate={event.event_at}
+            initialHostedAt={claimSheet === 'edit' ? hosting?.hosted_at ?? null : null}
+            initialTicketUrl={claimSheet === 'edit' ? hosting?.ticket_url ?? null : null}
+            onSubmit={submitClaimSheet}
+            onClose={() => setClaimSheet(null)}
+          />
+        ) : null}
+
         <ConfirmDialog
           visible={deleteOpen}
           icon="trash-2"
@@ -1708,6 +1812,63 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 12,
   },
+  hostCard: {
+    marginTop: 14,
+    padding: 16,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(212,255,0,0.3)',
+    backgroundColor: AfterhoursTheme.surface,
+    gap: 12,
+  },
+  hostTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  hostIdentity: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  hostIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  hostEyebrow: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  hostName: { color: AfterhoursTheme.textPrimary, fontSize: 17, fontWeight: '900', marginTop: 1 },
+  hostEdit: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    height: 32,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(212,255,0,0.4)',
+  },
+  hostEditText: { color: AfterhoursTheme.lime, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
+  hostRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  hostRowText: { color: AfterhoursTheme.textPrimary, fontSize: 14, fontWeight: '800' },
+  hostTba: { color: '#FFC94D', letterSpacing: 0.6 },
+  hostTickets: {
+    height: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 14,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  hostTicketsText: { color: AfterhoursTheme.textDark, fontSize: 14, fontWeight: '900', letterSpacing: 0.8 },
+  hostTicketsTba: {
+    height: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255,201,77,0.5)',
+  },
+  hostTicketsTbaText: { color: '#FFC94D', fontSize: 13, fontWeight: '900', letterSpacing: 0.8 },
   topAction: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
+import { HostedEventsSection } from '@/components/business/HostedEventsSection'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAllUpcomingEvents } from '@/hooks/usePopularEvents'
 import { useAuth } from '@/lib/auth-context'
@@ -54,6 +55,7 @@ export default function BusinessDashboardScreen() {
   const [selectedCity, setSelectedCity] = useState<string>('ALL')
   const [thresholdFilter, setThresholdFilter] = useState<ThresholdFilter>('eligible')
   const [refreshing, setRefreshing] = useState(false)
+  const [hostedRefreshKey, setHostedRefreshKey] = useState(0)
   const [refreshError, setRefreshError] = useState<string | null>(null)
   const [selectedBusinessThreshold, setSelectedBusinessThreshold] = useState(businessVoteThreshold)
   const [thresholdSaving, setThresholdSaving] = useState(false)
@@ -116,6 +118,7 @@ export default function BusinessDashboardScreen() {
     if (refreshing) return
     setRefreshing(true)
     setRefreshError(null)
+    setHostedRefreshKey((current) => current + 1)
     const results = await Promise.allSettled([reload(false), refreshProfile()])
     const failedResult = results.find(
       (result): result is PromiseRejectedResult => result.status === 'rejected'
@@ -342,6 +345,8 @@ export default function BusinessDashboardScreen() {
                     Could not load participant counts: {participantCountsError}
                   </Text>
                 ) : null}
+                <HostedEventsSection refreshKey={hostedRefreshKey} />
+
                 <View style={styles.thresholdCard}>
                   <View style={styles.thresholdHeader}>
                     <View style={styles.thresholdTitleWrap}>
@@ -358,14 +363,6 @@ export default function BusinessDashboardScreen() {
                     onCommit={handleSaveBusinessThreshold}
                     disabled={thresholdSaving}
                   />
-                  <View style={styles.thresholdRange}>
-                    <Text style={styles.thresholdRangeText}>
-                      {BUSINESS_VOTE_THRESHOLD_MIN} PEOPLE
-                    </Text>
-                    <Text style={styles.thresholdRangeText}>
-                      {BUSINESS_VOTE_THRESHOLD_MAX} PEOPLE
-                    </Text>
-                  </View>
                   {thresholdSaving ? (
                     <Text style={styles.thresholdStatus}>Saving...</Text>
                   ) : null}
@@ -557,6 +554,8 @@ export default function BusinessDashboardScreen() {
   )
 }
 
+const SLIDER_THUMB_SIZE = 26
+
 function BusinessThresholdSlider({
   value,
   onValueChange,
@@ -568,27 +567,41 @@ function BusinessThresholdSlider({
   onCommit: (value: number) => void
   disabled: boolean
 }) {
-  const [trackWidth, setTrackWidth] = useState(0)
-  const valueFromPosition = useCallback(
-    (locationX: number) => {
-      if (trackWidth === 0) return BUSINESS_VOTE_THRESHOLD_MIN
-      const ratio = Math.max(0, Math.min(1, locationX / trackWidth))
-      const steps = Math.round(
-        (ratio * (BUSINESS_VOTE_THRESHOLD_MAX - BUSINESS_VOTE_THRESHOLD_MIN)) /
-          BUSINESS_VOTE_THRESHOLD_STEP
-      )
-      return BUSINESS_VOTE_THRESHOLD_MIN + steps * BUSINESS_VOTE_THRESHOLD_STEP
-    },
-    [trackWidth]
-  )
+  const trackRef = useRef<React.ComponentRef<typeof View> | null>(null)
+  // Track position in window coordinates. Using pageX (not locationX) keeps the value correct
+  // when the finger leaves the slider, so dragging past either end simply clamps to min / max.
+  const trackFrame = useRef({ left: 0, width: 0 })
+
+  const measureTrack = useCallback(() => {
+    trackRef.current?.measureInWindow((x, _y, width) => {
+      if (width > 0) trackFrame.current = { left: x, width }
+    })
+  }, [])
+
+  const valueFromPageX = useCallback((pageX: number) => {
+    const { left, width } = trackFrame.current
+    if (width === 0) return null
+    const ratio = Math.max(0, Math.min(1, (pageX - left) / width))
+    const steps = Math.round(
+      (ratio * (BUSINESS_VOTE_THRESHOLD_MAX - BUSINESS_VOTE_THRESHOLD_MIN)) /
+        BUSINESS_VOTE_THRESHOLD_STEP
+    )
+    return BUSINESS_VOTE_THRESHOLD_MIN + steps * BUSINESS_VOTE_THRESHOLD_STEP
+  }, [])
+
   const lastTickValue = useRef(value)
+  const latestValue = useRef(value)
+  latestValue.current = value
+
   const panResponder = useMemo(() => {
     // Tick on every step the thumb crosses
-    const update = (nextValue: number) => {
+    const update = (nextValue: number | null) => {
+      if (nextValue === null) return
       if (nextValue !== lastTickValue.current) {
         lastTickValue.current = nextValue
         haptics.selection()
       }
+      latestValue.current = nextValue
       onValueChange(nextValue)
     }
     return PanResponder.create({
@@ -597,43 +610,100 @@ function BusinessThresholdSlider({
       // Keep the drag even when the page scroll or tab swipe wants it
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (event) => {
-        update(valueFromPosition(event.nativeEvent.locationX))
+        measureTrack()
+        update(valueFromPageX(event.nativeEvent.pageX))
       },
-      onPanResponderMove: (event) => {
-        update(valueFromPosition(event.nativeEvent.locationX))
+      onPanResponderMove: (_event, gesture) => {
+        update(valueFromPageX(gesture.moveX))
       },
-      onPanResponderRelease: (event) => {
-        const nextValue = valueFromPosition(event.nativeEvent.locationX)
-        update(nextValue)
+      onPanResponderRelease: () => {
         haptics.light()
-        onCommit(nextValue)
+        onCommit(latestValue.current)
+      },
+      onPanResponderTerminate: () => {
+        onCommit(latestValue.current)
       },
     })
-  }, [disabled, onCommit, onValueChange, valueFromPosition])
+  }, [disabled, measureTrack, onCommit, onValueChange, valueFromPageX])
+
+  const setDirectly = (nextValue: number) => {
+    if (disabled || nextValue === value) return
+    haptics.selection()
+    lastTickValue.current = nextValue
+    onValueChange(nextValue)
+    onCommit(nextValue)
+  }
+
   const progress =
     ((value - BUSINESS_VOTE_THRESHOLD_MIN) /
       (BUSINESS_VOTE_THRESHOLD_MAX - BUSINESS_VOTE_THRESHOLD_MIN)) *
     100
 
   return (
-    <View
-      {...panResponder.panHandlers}
-      accessibilityRole="adjustable"
-      accessibilityLabel="Minimum vote threshold"
-      accessibilityValue={{
-        min: BUSINESS_VOTE_THRESHOLD_MIN,
-        max: BUSINESS_VOTE_THRESHOLD_MAX,
-        now: value,
-      }}
-      onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
-      style={[styles.thresholdSlider, disabled && styles.thresholdSliderDisabled]}>
-      <View pointerEvents="none" style={styles.sliderTrack}>
-        <View style={[styles.sliderProgress, { width: `${progress}%` }]} />
-      </View>
+    <View>
       <View
-        pointerEvents="none"
-        style={[styles.sliderThumb, { left: `${progress}%` }]}
-      />
+        {...panResponder.panHandlers}
+        accessibilityRole="adjustable"
+        accessibilityLabel="Minimum participants"
+        accessibilityValue={{
+          min: BUSINESS_VOTE_THRESHOLD_MIN,
+          max: BUSINESS_VOTE_THRESHOLD_MAX,
+          now: value,
+        }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={(event) => {
+          const delta =
+            event.nativeEvent.actionName === 'increment'
+              ? BUSINESS_VOTE_THRESHOLD_STEP
+              : -BUSINESS_VOTE_THRESHOLD_STEP
+          setDirectly(
+            Math.max(BUSINESS_VOTE_THRESHOLD_MIN, Math.min(BUSINESS_VOTE_THRESHOLD_MAX, value + delta))
+          )
+        }}
+        style={[styles.thresholdSlider, disabled && styles.thresholdSliderDisabled]}>
+        <View
+          ref={trackRef}
+          onLayout={measureTrack}
+          pointerEvents="none"
+          style={styles.sliderTrackArea}>
+          <View style={styles.sliderTrack}>
+            <View style={[styles.sliderProgress, { width: `${progress}%` }]} />
+          </View>
+          <View style={[styles.sliderThumb, { left: `${progress}%` }]} />
+        </View>
+      </View>
+      <View style={styles.thresholdRange}>
+        <Pressable
+          onPress={() => setDirectly(BUSINESS_VOTE_THRESHOLD_MIN)}
+          hitSlop={10}
+          disabled={disabled}
+          style={[styles.rangeChip, value === BUSINESS_VOTE_THRESHOLD_MIN && styles.rangeChipActive]}
+          accessibilityRole="button"
+          accessibilityLabel={`Set minimum to ${BUSINESS_VOTE_THRESHOLD_MIN}`}>
+          <Text
+            style={[
+              styles.thresholdRangeText,
+              value === BUSINESS_VOTE_THRESHOLD_MIN && styles.rangeChipTextActive,
+            ]}>
+            {BUSINESS_VOTE_THRESHOLD_MIN} PEOPLE
+          </Text>
+        </Pressable>
+        <Pressable
+          onPress={() => setDirectly(BUSINESS_VOTE_THRESHOLD_MAX)}
+          hitSlop={10}
+          disabled={disabled}
+          style={[styles.rangeChip, value === BUSINESS_VOTE_THRESHOLD_MAX && styles.rangeChipActive]}
+          accessibilityRole="button"
+          accessibilityLabel={`Set minimum to ${BUSINESS_VOTE_THRESHOLD_MAX}`}>
+          <Text
+            style={[
+              styles.thresholdRangeText,
+              value === BUSINESS_VOTE_THRESHOLD_MAX && styles.rangeChipTextActive,
+            ]}>
+            {BUSINESS_VOTE_THRESHOLD_MAX} PEOPLE
+          </Text>
+        </Pressable>
+      </View>
     </View>
   )
 }
@@ -743,13 +813,16 @@ const styles = StyleSheet.create({
   thresholdDescription: { color: AfterhoursTheme.textSecondary, fontSize: 11, lineHeight: 16 },
   thresholdValue: { color: AfterhoursTheme.lime, fontSize: 24, fontWeight: '900' },
   thresholdSlider: {
-    height: 36,
+    // Tall hit area; the side padding keeps the thumb inside the card at both ends.
+    height: 52,
     justifyContent: 'center',
-    marginTop: 8,
+    marginTop: 4,
+    paddingHorizontal: SLIDER_THUMB_SIZE / 2,
   },
   thresholdSliderDisabled: { opacity: 0.55 },
+  sliderTrackArea: { height: SLIDER_THUMB_SIZE, justifyContent: 'center' },
   sliderTrack: {
-    height: 4,
+    height: 6,
     borderRadius: 999,
     backgroundColor: AfterhoursTheme.surfaceElevated,
     overflow: 'hidden',
@@ -761,16 +834,25 @@ const styles = StyleSheet.create({
   },
   sliderThumb: {
     position: 'absolute',
-    width: 18,
-    height: 18,
-    marginLeft: -9,
-    borderRadius: 9,
+    width: SLIDER_THUMB_SIZE,
+    height: SLIDER_THUMB_SIZE,
+    marginLeft: -SLIDER_THUMB_SIZE / 2,
+    borderRadius: SLIDER_THUMB_SIZE / 2,
     backgroundColor: AfterhoursTheme.lime,
-    borderWidth: 3,
+    borderWidth: 4,
     borderColor: AfterhoursTheme.textDark,
   },
   thresholdRange: { flexDirection: 'row', justifyContent: 'space-between' },
-  thresholdRangeText: { color: AfterhoursTheme.textMuted, fontSize: 9, fontWeight: '800' },
+  rangeChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+  },
+  rangeChipActive: { borderColor: AfterhoursTheme.lime, backgroundColor: 'rgba(212,255,0,0.1)' },
+  thresholdRangeText: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '900' },
+  rangeChipTextActive: { color: AfterhoursTheme.lime },
   thresholdStatus: { color: AfterhoursTheme.textSecondary, fontSize: 10, marginTop: 8 },
   thresholdError: { color: '#FF8888', fontSize: 11, lineHeight: 16, marginTop: 8 },
   headerTopRow: {

@@ -29,7 +29,7 @@ import Heading from '@/components/Heading'
 
 export default function ExploreTabScreen() {
   const { locationLabel, coordinate, isLoading, refreshLocation } = useUserLocation()
-  const { events, loading, error, reload } = useAllUpcomingEvents(coordinate, !isLoading)
+  const { events, loading, error, reload } = useAllUpcomingEvents(coordinate, !isLoading || coordinate !== null)
   const { session, refreshProfile } = useAuth()
   const { goingIds, reload: reloadGoingIds } = useGoingEventIds()
   const { unreadCount } = useNotifications(session?.user.id ?? null, coordinate)

@@ -15,6 +15,23 @@ export interface UserLocationState {
 }
 
 const FALLBACK_LOCATION = 'LOCATE ME';
+const LOCATION_TIMEOUT_MS = 8000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Location request timed out.')), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 function formatCityCountry(city?: string | null, countryCode?: string | null): string | null {
   if (!city) return null;
@@ -68,13 +85,16 @@ export function useUserLocation(): UserLocationState {
 
       setPermissionDenied(false);
 
+      // getCurrentPositionAsync can hang for a long time on Android when there is no recent fix
+      // (typically the first launch). Cap it and fall back to the last known position.
       let position: Location.LocationObject;
       try {
-        position = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
+        position = await withTimeout(
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+          LOCATION_TIMEOUT_MS,
+        );
       } catch (locationError) {
-        const lastKnown = await Location.getLastKnownPositionAsync();
+        const lastKnown = await Location.getLastKnownPositionAsync().catch(() => null);
         if (!lastKnown) throw locationError;
         position = lastKnown;
       }
@@ -85,14 +105,17 @@ export function useUserLocation(): UserLocationState {
 
       try {
         if (Platform.OS !== 'web') {
-          const addresses = await Location.reverseGeocodeAsync({ latitude, longitude });
+          const addresses = await withTimeout(
+            Location.reverseGeocodeAsync({ latitude, longitude }),
+            LOCATION_TIMEOUT_MS,
+          );
           const first = addresses[0];
           resolvedLabel = formatCityCountry(
             first?.city || first?.subregion || first?.region,
             first?.isoCountryCode,
           );
         } else {
-          resolvedLabel = await reverseGeocodeWeb(latitude, longitude);
+          resolvedLabel = await withTimeout(reverseGeocodeWeb(latitude, longitude), LOCATION_TIMEOUT_MS);
         }
       } catch {
         resolvedLabel = null;

@@ -30,6 +30,8 @@ import {
 } from '@/components/profile/CountyCityPicker'
 import { DateOfBirthField } from '@/components/profile/DateOfBirthField'
 import { synchronizeBusinessProfile } from '@/lib/business-profile'
+import { claimEventWithDetails } from '@/lib/hosting'
+import { ClaimEventSheet } from '@/components/business/ClaimEventSheet'
 import { type EventSummary } from '@/lib/events'
 import { useAuth, type Profile } from '@/lib/auth-context'
 import {
@@ -152,6 +154,7 @@ export function AccountPanel({
   const [profileEventsLoading, setProfileEventsLoading] = useState(false)
   const [profileEventsError, setProfileEventsError] = useState<string | null>(null)
   const [claimingBusinessEventId, setClaimingBusinessEventId] = useState<string | null>(null)
+  const [claimTarget, setClaimTarget] = useState<EventSummary | null>(null)
   const [saving, setSaving] = useState(false)
   const [claiming, setClaiming] = useState(false)
   const [avatarBusy, setAvatarBusy] = useState(false)
@@ -443,31 +446,24 @@ export function AccountPanel({
       return
     }
 
+    // Ask for confirmation + date / ticket link before claiming.
+    setClaimTarget(event)
+  }
+
+  const submitBusinessClaim = async (hostedAt: Date | null, ticketUrl: string | null) => {
+    const event = claimTarget
+    if (!event || businessClaimLock.current) return
     businessClaimLock.current = true
     setClaimingBusinessEventId(event.id)
     setNotice('')
     try {
-      const { error } = await supabase.rpc('claim_event_for_organization', {
-        p_event_id: event.id,
-      })
-      if (error) {
-        if (error.message.toLowerCase().includes('could not find the function')) {
-          throw new Error('Organization claiming is not available yet. Please try again later.')
-        }
-        throw error
-      }
-
+      await claimEventWithDetails(event.id, hostedAt, ticketUrl)
       const refreshed = await loadBusinessProfileEvents(citiesSignature)
       setNotice(
         refreshed
           ? 'Your organization has claimed this event.'
           : 'Your organization claimed this event, but the list could not refresh. Pull to refresh.',
         !refreshed
-      )
-    } catch (caught) {
-      setNotice(
-        caught instanceof Error ? caught.message : 'Could not claim this event.',
-        true
       )
     } finally {
       businessClaimLock.current = false
@@ -1494,6 +1490,15 @@ export function AccountPanel({
           </Animated.View>
         </View>
       </Modal>
+
+      <ClaimEventSheet
+        visible={claimTarget !== null}
+        mode="claim"
+        eventName={claimTarget?.artist_name ?? ''}
+        suggestedDate={claimTarget?.event_at ?? null}
+        onSubmit={submitBusinessClaim}
+        onClose={() => setClaimTarget(null)}
+      />
     </>
   )
 }

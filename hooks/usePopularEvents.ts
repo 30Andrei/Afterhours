@@ -13,7 +13,8 @@ function useUpcomingEvents(
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const requestId = useRef(0)
-  const hasLoaded = useRef(false)
+  const mounted = useRef(true)
+  const loadedOnce = useRef(false)
 
   const load = useCallback(async (showLoading = true) => {
     const currentRequestId = ++requestId.current
@@ -22,26 +23,32 @@ function useUpcomingEvents(
 
     try {
       const nextEvents = await fetchUpcomingEvents(limit, location ?? undefined)
-      if (currentRequestId === requestId.current) setEvents(nextEvents)
+      if (mounted.current && currentRequestId === requestId.current) setEvents(nextEvents)
     } catch (caught) {
-      if (currentRequestId !== requestId.current) return
+      if (!mounted.current || currentRequestId !== requestId.current) return
       console.error('[useUpcomingEvents] Could not load events:', caught)
       setError(caught instanceof Error ? caught.message : 'Unable to load events.')
       setEvents([])
     } finally {
-      if (currentRequestId === requestId.current) setLoading(false)
+      if (mounted.current && currentRequestId === requestId.current) setLoading(false)
     }
   }, [limit, location?.latitude, location?.longitude])
 
+  // (Re)load once enabled and whenever the location changes. A newer request supersedes an
+  // older one through requestId, so the latest one always clears the loading state.
   useEffect(() => {
-    if (enabled && !hasLoaded.current) {
-      hasLoaded.current = true
-      void load()
-    }
-    return () => {
-      requestId.current += 1
-    }
+    if (!enabled) return
+    // Only the first load shows the spinner; later ones (new location) refresh in place.
+    void load(!loadedOnce.current)
+    loadedOnce.current = true
   }, [enabled, load])
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   return { events, loading, error, reload: load }
 }

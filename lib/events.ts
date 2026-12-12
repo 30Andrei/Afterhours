@@ -37,10 +37,11 @@ export type MapCoordinate = {
 const eventColumns = "*";
 
 export const EVENT_SEARCH_RADIUS_KM = 100
-export const BUSINESS_VOTE_THRESHOLD_MIN = 50
+// 0 is allowed so business flows can be tested without real participants.
+export const BUSINESS_VOTE_THRESHOLD_MIN = 0
 export const BUSINESS_VOTE_THRESHOLD_MAX = 500
 export const BUSINESS_VOTE_THRESHOLD_STEP = 10
-export const DEFAULT_BUSINESS_VOTE_THRESHOLD = BUSINESS_VOTE_THRESHOLD_MIN
+export const DEFAULT_BUSINESS_VOTE_THRESHOLD = 50
 export const HYPED_POINTS_THRESHOLD = 100
 
 const EVENT_PAGE_SIZE = 500
