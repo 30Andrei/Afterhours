@@ -27,11 +27,11 @@ export function HomeHeader({
 }: HomeHeaderProps) {
   return (
     <View style={styles.container}>
-      <View style={styles.logoContainer}>
-        <LogoHeader width={110} height={22} />
-      </View>
+      <View style={styles.titleBlock}>
+        <View style={styles.logoContainer}>
+          <LogoHeader width={110} height={22} />
+        </View>
 
-      <View style={styles.actionsRow}>
         <Pressable
           onPress={onPressLocation}
           hitSlop={10}
@@ -46,8 +46,9 @@ export function HomeHeader({
           </Text>
           <Feather name="arrow-down-right" size={14} color={AfterhoursTheme.lime} />
         </Pressable>
+      </View>
 
-        <View style={styles.rightActions}>
+      <View style={styles.rightActions}>
           {onPressNotifications ? (
             <Pressable
               onPress={onPressNotifications}
@@ -69,7 +70,6 @@ export function HomeHeader({
               ) : null}
             </Pressable>
           ) : null}
-        </View>
       </View>
     </View>
   );
@@ -77,7 +77,10 @@ export function HomeHeader({
 
 const styles = StyleSheet.create({
   container: {
-    flexDirection: 'column',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 14,
@@ -86,28 +89,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    maxWidth: '72%',
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
     paddingVertical: 4,
     paddingHorizontal: 6,
     borderRadius: 6,
   },
+  titleBlock: {
+    flex: 1,
+    minWidth: 0,
+  },
   rightActions: {
     width: 34,
     height: 34,
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
   },
   logoContainer: {
     alignItems: 'flex-start',
     justifyContent: 'center',
     marginBottom: 0,
     paddingLeft: 6,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
   notificationButton: {
     width: 34,
