@@ -11,6 +11,8 @@ export type NotificationType =
   | 'new_follower'
   | 'following_created_event'
   | 'following_going'
+  | 'drop_approved'
+  | 'drop_rejected'
 
 /** Notifications about someone you follow (or who follows you); the actor is shown. */
 const SOCIAL_TYPES: ReadonlySet<NotificationType> = new Set([
@@ -193,7 +195,12 @@ export function useNotifications(userId: string | null, coordinate: MapCoordinat
     () =>
       notifications.filter((notification) => {
         // Activity from people you follow is always relevant, wherever the event is.
-        if (notification.type === 'event_points' || isSocialNotification(notification.type)) {
+        if (
+          notification.type === 'event_points' ||
+          notification.type === 'drop_approved' ||
+          notification.type === 'drop_rejected' ||
+          isSocialNotification(notification.type)
+        ) {
           return true
         }
         if (!coordinate || !notification.event) return false

@@ -1,7 +1,8 @@
 import { Feather } from '@expo/vector-icons'
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Animated,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -17,7 +18,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { EventDateTimeField } from '@/components/events/EventDateTimeField'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { haptics } from '@/lib/haptics'
-import { describeError, normalizeTicketUrl } from '@/lib/hosting'
+import {
+  DATE_TBA_LABEL,
+  describeError,
+  formatHostedDate,
+  normalizeTicketUrl,
+  TICKETS_TBA_LABEL,
+} from '@/lib/hosting'
+import { TrustCheck } from '@/components/business/TrustCheck'
+
+const SUCCESS_HOLD_MS = 3400
 
 type Choice = 'set' | 'tba'
 
@@ -53,9 +63,25 @@ export function ClaimEventSheet({
   const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Claim mode only: form → processing (ring spins while the server works) → success (check).
+  const [phase, setPhase] = useState<'form' | 'processing' | 'success'>('form')
+  const [claimed, setClaimed] = useState<{ hostedAt: Date | null; ticketUrl: string | null } | null>(null)
+  const successText = useRef(new Animated.Value(0)).current
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
-    if (!visible) return
+    return () => {
+      if (closeTimer.current) clearTimeout(closeTimer.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!visible) {
+      if (closeTimer.current) clearTimeout(closeTimer.current)
+      return
+    }
+    setPhase('form')
+    setClaimed(null)
     const startDate = initialHostedAt ?? suggestedDate
     const parsed = startDate ? new Date(startDate) : null
     setDate(parsed && parsed.getTime() > Date.now() ? parsed : new Date(Date.now() + 7 * 86400000))
@@ -67,7 +93,9 @@ export function ClaimEventSheet({
   }, [initialHostedAt, initialTicketUrl, mode, suggestedDate, visible])
 
   const close = () => {
-    if (!busy) onClose()
+    if (busy) return
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    onClose()
   }
 
   const submit = async () => {
@@ -90,18 +118,40 @@ export function ClaimEventSheet({
       return
     }
 
+    const hostedAt = dateChoice === 'set' ? date : null
     setBusy(true)
     setError(null)
+    if (mode === 'claim') setPhase('processing')
     try {
-      await onSubmit(dateChoice === 'set' ? date : null, url)
-      haptics.success()
-      onClose()
+      await onSubmit(hostedAt, url)
+      if (mode === 'claim') {
+        // TrustCheck plays the success haptic in sync with the check.
+        setClaimed({ hostedAt, ticketUrl: url })
+        setPhase('success')
+        successText.setValue(0)
+        Animated.timing(successText, {
+          toValue: 1,
+          duration: 420,
+          delay: 520,
+          useNativeDriver: Platform.OS !== 'web',
+        }).start()
+        closeTimer.current = setTimeout(onClose, SUCCESS_HOLD_MS)
+      } else {
+        haptics.success()
+        onClose()
+      }
     } catch (caught) {
       haptics.error()
+      setPhase('form')
       setError(describeError(caught, 'Something went wrong.'))
     } finally {
       setBusy(false)
     }
+  }
+
+  const finish = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current)
+    onClose()
   }
 
   return (
@@ -113,6 +163,72 @@ export function ClaimEventSheet({
         pointerEvents="box-none">
         <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
           <View style={styles.handle} />
+          {phase !== 'form' ? (
+            <View style={styles.resultWrap} accessibilityLiveRegion="polite">
+              <TrustCheck state={phase === 'success' ? 'success' : 'processing'} />
+              {phase === 'processing' ? (
+                <>
+                  <Text style={styles.resultTitle}>LOCKING IT IN…</Text>
+                  <Text style={styles.resultSubtitle} numberOfLines={2}>
+                    {eventName}
+                  </Text>
+                </>
+              ) : (
+                <Animated.View
+                  style={[
+                    styles.resultText,
+                    {
+                      opacity: successText,
+                      transform: [
+                        {
+                          translateY: successText.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [14, 0],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}>
+                  <Text style={styles.resultTitle}>IT’S YOURS</Text>
+                  <Text style={styles.resultSubtitle} numberOfLines={2}>
+                    You’re officially hosting {eventName}
+                  </Text>
+                  <View style={styles.receipt}>
+                    <View style={styles.receiptRow}>
+                      <Feather
+                        name={claimed?.hostedAt ? 'calendar' : 'clock'}
+                        size={14}
+                        color={claimed?.hostedAt ? AfterhoursTheme.lime : '#FFC94D'}
+                      />
+                      <Text style={[styles.receiptText, !claimed?.hostedAt && styles.receiptTba]}>
+                        {claimed?.hostedAt
+                          ? formatHostedDate(claimed.hostedAt.toISOString())
+                          : DATE_TBA_LABEL}
+                      </Text>
+                    </View>
+                    <View style={styles.receiptDivider} />
+                    <View style={styles.receiptRow}>
+                      <Feather
+                        name={claimed?.ticketUrl ? 'tag' : 'clock'}
+                        size={14}
+                        color={claimed?.ticketUrl ? AfterhoursTheme.lime : '#FFC94D'}
+                      />
+                      <Text
+                        style={[styles.receiptText, !claimed?.ticketUrl && styles.receiptTba]}
+                        numberOfLines={1}>
+                        {claimed?.ticketUrl ? 'Ticket link is live' : TICKETS_TBA_LABEL}
+                      </Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    onPress={finish}
+                    style={({ pressed }) => [styles.doneButton, pressed && { opacity: 0.85 }]}>
+                    <Text style={styles.doneText}>DONE</Text>
+                  </Pressable>
+                </Animated.View>
+              )}
+            </View>
+          ) : (
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <View style={styles.headerRow}>
               <View style={styles.headerIcon}>
@@ -221,6 +337,7 @@ export function ClaimEventSheet({
               )}
             </Pressable>
           </ScrollView>
+          )}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -382,5 +499,44 @@ const styles = StyleSheet.create({
     backgroundColor: AfterhoursTheme.lime,
   },
   submitDisabled: { opacity: 0.4 },
+  resultWrap: { alignItems: 'center', paddingTop: 4, paddingBottom: 8 },
+  resultText: { alignItems: 'center', alignSelf: 'stretch' },
+  resultTitle: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: 1,
+    marginTop: -6,
+  },
+  resultSubtitle: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 14,
+    textAlign: 'center',
+    marginTop: 6,
+    paddingHorizontal: 12,
+  },
+  receipt: {
+    alignSelf: 'stretch',
+    marginTop: 20,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: AfterhoursTheme.surface,
+  },
+  receiptRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  receiptDivider: { height: 1, backgroundColor: AfterhoursTheme.border, marginVertical: 11 },
+  receiptText: { flex: 1, color: AfterhoursTheme.textPrimary, fontSize: 13, fontWeight: '800' },
+  receiptTba: { color: '#FFC94D', letterSpacing: 0.5 },
+  doneButton: {
+    alignSelf: 'stretch',
+    marginTop: 16,
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  doneText: { color: AfterhoursTheme.textDark, fontSize: 15, fontWeight: '900', letterSpacing: 1 },
   submitText: { color: AfterhoursTheme.textDark, fontSize: 15, fontWeight: '900', letterSpacing: 0.8 },
 })
