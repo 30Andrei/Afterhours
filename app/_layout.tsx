@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import 'react-native-reanimated';
 
 import { AuthProvider } from '@/lib/auth-context';
+import { loadHapticsPreference } from '@/lib/haptics';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -43,6 +44,10 @@ export default function RootLayout() {
 }
 
 function RootLayoutNav() {
+  useEffect(() => {
+    void loadHapticsPreference();
+  }, []);
+
   return (
     <AuthProvider>
       <ThemeProvider value={DarkTheme}>
@@ -50,6 +55,7 @@ function RootLayoutNav() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="event/[id]" />
           <Stack.Screen name="notifications" />
+          <Stack.Screen name="settings" />
           <Stack.Screen name="modal" options={{ presentation: 'modal', headerShown: true }} />
         </Stack>
       </ThemeProvider>

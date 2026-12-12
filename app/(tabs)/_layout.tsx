@@ -3,8 +3,14 @@ import { Tabs } from 'expo-router';
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
+import { TabSwipeArea } from '@/components/navigation/TabSwipeArea';
 import { AfterhoursTheme } from '@/constants/Colors';
 import { useAuth } from '@/lib/auth-context';
+import { haptics } from '@/lib/haptics';
+
+// Swipe order skips Create: it opens only from the + button, and swiping is off on it
+const USER_TAB_ORDER = ['index', 'explore', 'my-events', 'profile'] as const;
+const BUSINESS_TAB_ORDER = ['index', 'explore', 'business', 'profile'] as const;
 
 /**
  * 5-tab bottom footer for normal users:
@@ -14,12 +20,29 @@ import { useAuth } from '@/lib/auth-context';
  */
 export default function TabLayout() {
   const { isBusiness } = useAuth();
+  const tabOrder = isBusiness ? BUSINESS_TAB_ORDER : USER_TAB_ORDER;
 
   return (
     <Tabs
       key={isBusiness ? 'tabs-business' : 'tabs-user'}
+      screenListeners={({ navigation }) => ({
+        tabPress: () => {
+          // Tick only when actually switching, not when re-tapping the current tab
+          if (!navigation.isFocused()) haptics.selection();
+        },
+        tabLongPress: () => haptics.light(),
+      })}
+      screenLayout={({ children, route, navigation }) => (
+        <TabSwipeArea
+          order={tabOrder}
+          routeName={route.name}
+          onNavigate={(target) => navigation.navigate(target)}>
+          {children}
+        </TabSwipeArea>
+      )}
       screenOptions={{
         headerShown: false,
+        animation: 'shift',
         tabBarActiveTintColor: AfterhoursTheme.lime,
         tabBarInactiveTintColor: AfterhoursTheme.textSecondary,
         tabBarStyle: styles.tabBar,

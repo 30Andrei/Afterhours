@@ -28,6 +28,7 @@ import {
   formatEventDate,
   type EventSummary,
 } from '@/lib/events'
+import { haptics } from '@/lib/haptics'
 import { supabase } from '@/lib/supabase'
 
 type ThresholdFilter = 'eligible' | 'all'
@@ -140,6 +141,7 @@ export default function BusinessDashboardScreen() {
       })
       if (updateError) throw updateError
     } catch (caught) {
+      haptics.error()
       setSelectedBusinessThreshold(businessVoteThreshold)
       setThresholdError(
         caught instanceof Error ? caught.message : 'Nu s-a putut salva pragul de voturi.'
@@ -363,7 +365,10 @@ export default function BusinessDashboardScreen() {
 
                     <View style={styles.filterTrack}>
                       <Pressable
-                        onPress={() => setThresholdFilter('eligible')}
+                        onPress={() => {
+                        haptics.selection()
+                        setThresholdFilter('eligible')
+                      }}
                         style={[
                           styles.filterButton,
                           thresholdFilter === 'eligible' && styles.filterButtonActive,
@@ -377,7 +382,10 @@ export default function BusinessDashboardScreen() {
                         </Text>
                       </Pressable>
                       <Pressable
-                        onPress={() => setThresholdFilter('all')}
+                        onPress={() => {
+                        haptics.selection()
+                        setThresholdFilter('all')
+                      }}
                         style={[
                           styles.filterButton,
                           thresholdFilter === 'all' && styles.filterButtonActive,
@@ -420,7 +428,10 @@ export default function BusinessDashboardScreen() {
                   </Text>
                   {thresholdFilter === 'eligible' && cityScopedEvents.length > 0 ? (
                     <Pressable
-                      onPress={() => setThresholdFilter('all')}
+                      onPress={() => {
+                        haptics.selection()
+                        setThresholdFilter('all')
+                      }}
                       style={styles.secondaryAction}>
                       <Text style={styles.secondaryActionText}>
                         VEZI TOATE ({cityScopedEvents.length})
@@ -469,25 +480,35 @@ function BusinessThresholdSlider({
     },
     [trackWidth]
   )
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => !disabled,
-        onMoveShouldSetPanResponder: () => !disabled,
-        onPanResponderGrant: (event) => {
-          onValueChange(valueFromPosition(event.nativeEvent.locationX))
-        },
-        onPanResponderMove: (event) => {
-          onValueChange(valueFromPosition(event.nativeEvent.locationX))
-        },
-        onPanResponderRelease: (event) => {
-          const nextValue = valueFromPosition(event.nativeEvent.locationX)
-          onValueChange(nextValue)
-          onCommit(nextValue)
-        },
-      }),
-    [disabled, onCommit, onValueChange, valueFromPosition]
-  )
+  const lastTickValue = useRef(value)
+  const panResponder = useMemo(() => {
+    // Tick on every step the thumb crosses
+    const update = (nextValue: number) => {
+      if (nextValue !== lastTickValue.current) {
+        lastTickValue.current = nextValue
+        haptics.selection()
+      }
+      onValueChange(nextValue)
+    }
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => !disabled,
+      onMoveShouldSetPanResponder: () => !disabled,
+      // Keep the drag even when the page scroll or tab swipe wants it
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (event) => {
+        update(valueFromPosition(event.nativeEvent.locationX))
+      },
+      onPanResponderMove: (event) => {
+        update(valueFromPosition(event.nativeEvent.locationX))
+      },
+      onPanResponderRelease: (event) => {
+        const nextValue = valueFromPosition(event.nativeEvent.locationX)
+        update(nextValue)
+        haptics.light()
+        onCommit(nextValue)
+      },
+    })
+  }, [disabled, onCommit, onValueChange, valueFromPosition])
   const progress =
     ((value - BUSINESS_VOTE_THRESHOLD_MIN) /
       (BUSINESS_VOTE_THRESHOLD_MAX - BUSINESS_VOTE_THRESHOLD_MIN)) *

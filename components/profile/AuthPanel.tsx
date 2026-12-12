@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import type { User } from '@supabase/supabase-js'
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -27,6 +27,7 @@ import { synchronizeBusinessProfile } from '@/lib/business-profile'
 import { useAuth, type AccountType } from '@/lib/auth-context'
 import { supabase } from '@/lib/supabase'
 import { ButonPrimary } from '../ButonPrimary'
+import { haptics } from '@/lib/haptics'
 
 const PrimaryButton = ButonPrimary as unknown as React.ComponentType<{
   onPress?: () => void
@@ -67,12 +68,17 @@ export function AuthPanel() {
   ])
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (errorMessage) haptics.error()
+  }, [errorMessage])
   const [infoMessage, setInfoMessage] = useState<string | null>(null)
 
   const isRegister = mode === 'register'
   const isBusinessRegister = isRegister && accountType === 'business'
 
   const completeSignIn = async (user: User) => {
+    haptics.success()
     let synchronizationError: unknown = null
     try {
       await synchronizeBusinessProfile(user)
@@ -258,6 +264,7 @@ export function AuthPanel() {
               <Pressable
                 key={nextMode}
                 onPress={() => {
+                  haptics.selection()
                   setMode(nextMode)
                   setErrorMessage(null)
                   setInfoMessage(null)
@@ -276,6 +283,7 @@ export function AuthPanel() {
               <View style={styles.accountTypeGrid}>
                 <Pressable
                   onPress={() => {
+                    haptics.selection()
                     setAccountType('user')
                     setErrorMessage(null)
                   }}
@@ -302,6 +310,7 @@ export function AuthPanel() {
 
                 <Pressable
                   onPress={() => {
+                    haptics.selection()
                     setAccountType('business')
                     setErrorMessage(null)
                   }}

@@ -21,6 +21,7 @@ import { ButonPrimary } from '../ButonPrimary'
 
 import { supabase } from '@/lib/supabase'
 import { router } from 'expo-router'
+import { haptics } from '@/lib/haptics'
 
 export type MusicGenre = {
   id: number
@@ -153,6 +154,7 @@ export function ExploreFiltersModal({
   ]
 
   const toggleGenre = (genre: MusicGenre) => {
+    haptics.selection()
     setDraft((current) => {
       const exists = current.genres.some((item) => item.id === genre.id)
       return {
@@ -170,10 +172,12 @@ export function ExploreFiltersModal({
   }
 
   const handleReset = () => {
+    haptics.light()
     setDraft(DEFAULT_EXPLORE_FILTERS)
   }
 
   const handleApply = () => {
+    haptics.medium()
     onApply({
       startDate: draft.startDate,
       minPrice: draft.minPrice.trim(),
@@ -223,7 +227,10 @@ export function ExploreFiltersModal({
                   <Text style={styles.sectionTitle}>START DATE</Text>
                 </View>
                 {draft.startDate ? (
-                  <Pressable onPress={() => setDraft((c) => ({ ...c, startDate: null }))}>
+                  <Pressable onPress={() => {
+                    haptics.selection()
+                    setDraft((c) => ({ ...c, startDate: null }))
+                  }}>
                     <Text style={styles.clearLink}>CLEAR</Text>
                   </Pressable>
                 ) : null}
@@ -238,7 +245,10 @@ export function ExploreFiltersModal({
                   return (
                     <Pressable
                       key={preset.key}
-                      onPress={() => setDraft((c) => ({ ...c, startDate: preset.date }))}
+                      onPress={() => {
+                    haptics.selection()
+                    setDraft((c) => ({ ...c, startDate: preset.date }))
+                  }}
                       style={[styles.chip, selected && styles.chipSelected]}>
                       <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
                         {preset.label}
@@ -265,7 +275,10 @@ export function ExploreFiltersModal({
                   <Text style={styles.sectionTitle}>MINIMUM PRICE</Text>
                 </View>
                 {draft.minPrice !== '' ? (
-                  <Pressable onPress={() => setDraft((c) => ({ ...c, minPrice: '' }))}>
+                  <Pressable onPress={() => {
+                    haptics.selection()
+                    setDraft((c) => ({ ...c, minPrice: '' }))
+                  }}>
                     <Text style={styles.clearLink}>CLEAR</Text>
                   </Pressable>
                 ) : null}
@@ -292,7 +305,10 @@ export function ExploreFiltersModal({
                   return (
                     <Pressable
                       key={preset.label}
-                      onPress={() => setDraft((c) => ({ ...c, minPrice: preset.value }))}
+                      onPress={() => {
+                    haptics.selection()
+                    setDraft((c) => ({ ...c, minPrice: preset.value }))
+                  }}
                       style={[styles.chip, selected && styles.chipSelected]}>
                       <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
                         {preset.label}
@@ -312,7 +328,10 @@ export function ExploreFiltersModal({
                   <Text style={styles.sectionTitle}>MUSIC GENRE</Text>
                 </View>
                 {draft.genres.length > 0 ? (
-                  <Pressable onPress={() => setDraft((c) => ({ ...c, genres: [] }))}>
+                  <Pressable onPress={() => {
+                    haptics.selection()
+                    setDraft((c) => ({ ...c, genres: [] }))
+                  }}>
                     <Text style={styles.clearLink}>CLEAR ({draft.genres.length})</Text>
                   </Pressable>
                 ) : null}
@@ -320,7 +339,10 @@ export function ExploreFiltersModal({
 
               <View style={styles.chipRow}>
                 <Pressable
-                  onPress={() => setDraft((c) => ({ ...c, genres: [] }))}
+                  onPress={() => {
+                    haptics.selection()
+                    setDraft((c) => ({ ...c, genres: [] }))
+                  }}
                   style={[styles.chip, draft.genres.length === 0 && styles.chipSelected]}>
                   <Text
                     style={[

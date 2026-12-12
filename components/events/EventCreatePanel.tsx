@@ -22,6 +22,7 @@ import { supabase } from '@/lib/supabase'
 
 import { EventDateTimeField } from './EventDateTimeField'
 import { EventMapPicker } from './EventMapPicker'
+import { haptics } from '@/lib/haptics'
 
 type QuestionDraft = {
   prompt: string
@@ -84,6 +85,7 @@ export function EventCreatePanel() {
   }, [loadGenres])
 
   const setNotice = (message: string, error = false) => {
+    if (error) haptics.error()
     setFeedback(message)
     setIsError(error)
   }
@@ -288,6 +290,7 @@ export function EventCreatePanel() {
       setQuestions([])
       setFeedback(null)
       setIsError(false)
+      haptics.success()
       successToastId.current += 1
       setSuccessToast({
         id: successToastId.current,
