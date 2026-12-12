@@ -95,12 +95,15 @@ export function FollowStats({
   followers,
   following,
   showFollowing = true,
+  bare = false,
 }: {
   profileId: string
   followers: number | null
   following: number | null
   /** Business accounts don't follow anyone, so their "following" is hidden. */
   showFollowing?: boolean
+  /** Drop the box styling, for use inside another card. */
+  bare?: boolean
 }) {
   const open = (tab: FollowListKind) => {
     haptics.selection()
@@ -108,7 +111,7 @@ export function FollowStats({
   }
 
   return (
-    <View style={styles.stats}>
+    <View style={[styles.stats, bare && styles.statsBare]}>
       <StatItem label="FOLLOWERS" value={followers} onPress={() => open('followers')} />
       {showFollowing ? (
         <>
@@ -174,6 +177,7 @@ const styles = StyleSheet.create({
     backgroundColor: AfterhoursTheme.surfaceElevated,
     paddingVertical: 10,
   },
+  statsBare: { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent', paddingVertical: 0 },
   stat: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: 2 },
   statValue: {
     color: AfterhoursTheme.textPrimary,

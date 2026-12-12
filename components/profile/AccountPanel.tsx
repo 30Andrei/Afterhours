@@ -820,6 +820,7 @@ export function AccountPanel({
           )}
 
           <View style={styles.identityCard}>
+          <View style={styles.identityRow}>
             {isEditing ? (
               <Pressable
                 onPress={handlePickAvatar}
@@ -878,10 +879,10 @@ export function AccountPanel({
               ) : null}
             </View>
           </View>
-
           {!isEditing ? (
             <View style={styles.followStatsWrap}>
               <FollowStats
+                bare
                 profileId={profile.id}
                 followers={followStats?.followers ?? null}
                 following={followStats?.following ?? null}
@@ -889,6 +890,7 @@ export function AccountPanel({
               />
             </View>
           ) : null}
+          </View>
 
           {feedback && (
             <Text style={[styles.feedback, isError ? styles.errorFeedback : styles.successFeedback]}>
@@ -1090,7 +1092,7 @@ export function AccountPanel({
               onPress={() => router.push('/profile/edit' as never)}
               accessibilityRole="button"
               style={styles.editProfileButton}>
-              <Feather name="edit-3" size={16} color={AfterhoursTheme.textDark} />
+              <Feather name="edit-3" size={16} color="white" />
               <Text style={styles.editProfileButtonText}>EDIT PROFILE</Text>
             </Pressable>
           )}
@@ -1426,7 +1428,13 @@ export function AccountPanel({
 }
 
 const styles = StyleSheet.create({
-  followStatsWrap: { marginTop: 12 },
+  followStatsWrap: {
+    borderTopWidth: 1,
+    borderTopColor: AfterhoursTheme.border,
+    marginTop: 14,
+    paddingTop: 12,
+  },
+  identityRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   scrollContent: { flexGrow: 1, paddingBottom: 28 },
   content: { width: '100%', maxWidth: 460, alignSelf: 'center', paddingHorizontal: 20 },
   eyebrow: { color: AfterhoursTheme.lime, fontSize: 10, fontWeight: '800', letterSpacing: 1.8, marginTop: 16 },
@@ -1435,9 +1443,6 @@ const styles = StyleSheet.create({
   backButton: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 34 },
   backButtonText: { color: AfterhoursTheme.lime, fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
   identityCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
     backgroundColor: AfterhoursTheme.surface,
     borderWidth: 1,
     borderColor: AfterhoursTheme.border,
@@ -1626,11 +1631,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     borderRadius: 11,
-    backgroundColor: AfterhoursTheme.lime,
+    backgroundColor: "black",
+    borderColor: AfterhoursTheme.lime,
+    borderWidth: 0.5,
     marginTop: 2,
   },
   editProfileButtonText: {
-    color: AfterhoursTheme.textDark,
+    color: "white",
     fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0.9,

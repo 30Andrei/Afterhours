@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase'
 
 let nextNotificationsChannelId = 0
 
-export type NotificationType = 'event_created' | 'event_points'
+export type NotificationType = 'event_created' | 'event_points' | 'new_follower'
 
 export type NotificationEvent = {
   id: string
@@ -15,19 +15,30 @@ export type NotificationEvent = {
   longitude: number
 }
 
+export type NotificationActor = {
+  id: string
+  username: string
+  avatar_path: string | null
+  account_type: 'user' | 'business' | null
+  organization_name: string | null
+}
+
 export type NotificationRecord = {
   id: string
   recipient_id: string
   type: NotificationType
-  event_id: string
+  /** Null for follower notifications. */
+  event_id: string | null
   actor_id: string | null
   points: number | null
   created_at: string
   read_at: string | null
   event: NotificationEvent | null
+  /** Who followed you (new_follower only). */
+  actor: NotificationActor | null
 }
 
-type NotificationRow = Omit<NotificationRecord, 'event'>
+type NotificationRow = Omit<NotificationRecord, 'event' | 'actor'>
 
 export async function fetchNotifications(userId: string): Promise<NotificationRecord[]> {
   const { data, error } = await supabase
@@ -40,23 +51,49 @@ export async function fetchNotifications(userId: string): Promise<NotificationRe
   if (error) throw error
 
   const rows = (data ?? []) as NotificationRow[]
-  const eventIds = [...new Set(rows.map((row) => row.event_id))]
-  if (eventIds.length === 0) return []
+  if (rows.length === 0) return []
 
-  const { data: eventData, error: eventError } = await supabase
-    .from('events')
-    .select('id, artist_name, venue_name, latitude, longitude')
-    .in('id', eventIds)
+  const eventIds = [
+    ...new Set(rows.map((row) => row.event_id).filter((id): id is string => id !== null)),
+  ]
+  const actorIds = [
+    ...new Set(
+      rows
+        .filter((row) => row.type === 'new_follower')
+        .map((row) => row.actor_id)
+        .filter((id): id is string => id !== null)
+    ),
+  ]
 
-  if (eventError) throw eventError
+  const [eventResult, actorResult] = await Promise.all([
+    eventIds.length > 0
+      ? supabase
+          .from('events')
+          .select('id, artist_name, venue_name, latitude, longitude')
+          .in('id', eventIds)
+      : Promise.resolve({ data: [], error: null }),
+    actorIds.length > 0
+      ? supabase
+          .from('profiles')
+          .select('id, username, avatar_path, account_type, organization_name')
+          .in('id', actorIds)
+      : Promise.resolve({ data: [], error: null }),
+  ])
+
+  if (eventResult.error) throw eventResult.error
+  if (actorResult.error) throw actorResult.error
 
   const eventsById = new Map(
-    ((eventData ?? []) as NotificationEvent[]).map((event) => [event.id, event])
+    ((eventResult.data ?? []) as NotificationEvent[]).map((event) => [event.id, event])
+  )
+  const actorsById = new Map(
+    ((actorResult.data ?? []) as NotificationActor[]).map((actor) => [actor.id, actor])
   )
 
   return rows.map((row) => ({
     ...row,
-    event: eventsById.get(row.event_id) ?? null,
+    event: row.event_id ? eventsById.get(row.event_id) ?? null : null,
+    actor: row.actor_id && row.type === 'new_follower' ? actorsById.get(row.actor_id) ?? null : null,
   }))
 }
 
@@ -139,7 +176,7 @@ export function useNotifications(userId: string | null, coordinate: MapCoordinat
   const visibleNotifications = useMemo(
     () =>
       notifications.filter((notification) => {
-        if (notification.type === 'event_points') return true
+        if (notification.type === 'event_points' || notification.type === 'new_follower') return true
         if (!coordinate || !notification.event) return false
 
         return (
