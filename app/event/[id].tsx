@@ -23,9 +23,11 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { EventSuccessToast } from '@/components/events/EventSuccessToast'
 import { HypeSheet } from '@/components/events/HypeSheet'
+import { FriendsGoingBadge } from '@/components/social/FriendsGoing'
 import { AnimatedCounter } from '@/components/AnimatedCounter'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
+import { PointsIcon } from '@/components/PointsIcon'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { eventMatchesSelectedCities, resolveEventCity } from '@/lib/cities'
@@ -847,7 +849,7 @@ export default function EventDetailsScreen() {
                       style={StyleSheet.absoluteFill}
                     />
                     <View style={styles.pointsBadge}>
-                      <Feather name="star" size={13} color={AfterhoursTheme.lime} />
+                      <PointsIcon size={13} />
                       <Text style={styles.pointsBadgeText}>{event.total_points} POINTS</Text>
                     </View>
                   </View>
@@ -860,6 +862,11 @@ export default function EventDetailsScreen() {
                       <InfoRow icon="music" label="GENRE" value={event.genre.toUpperCase()} />
                       <InfoRow icon="calendar" label="WHEN" value={formatEventDate(event.event_at)} />
                       <InfoRow icon="map-pin" label="WHERE" value={event.venue_name} />
+                      <FriendsGoingBadge
+                        eventId={event.id}
+                        eventName={event.artist_name}
+                        variant="card"
+                      />
                     </View>
 
                     <Pressable
@@ -1202,8 +1209,11 @@ export default function EventDetailsScreen() {
 
                               <Pressable
                                 onPress={openOptOut}
-                                style={({ pressed }) => [styles.optOutButton, pressed && styles.pressedSoft]}>
-                                <Text style={styles.optOutText}>Can’t make it?</Text>
+                                accessibilityRole="button"
+                                accessibilityLabel="Can't make it. Take me off the list"
+                                style={({ pressed }) => [styles.optOutButton, pressed && styles.optOutButtonPressed]}>
+                                <Feather name="log-out" size={15} color="#FF8888" />
+                                <Text style={styles.optOutText}>CAN’T MAKE IT</Text>
                               </Pressable>
                             </View>
                           </Animated.View>
@@ -1617,12 +1627,23 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
   },
-  optOutButton: { alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 12 },
+  optOutButton: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 136, 136, 0.45)',
+    backgroundColor: 'rgba(255, 136, 136, 0.08)',
+  },
+  optOutButtonPressed: { backgroundColor: 'rgba(255, 136, 136, 0.16)', transform: [{ scale: 0.98 }] },
   optOutText: {
-    color: AfterhoursTheme.textMuted,
+    color: '#FF8888',
     fontSize: 12,
-    fontWeight: '700',
-    textDecorationLine: 'underline',
+    fontWeight: '900',
+    letterSpacing: 0.8,
   },
   hypeBar: {
     position: 'absolute',

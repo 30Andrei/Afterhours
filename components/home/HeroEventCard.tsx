@@ -4,7 +4,9 @@ import React, { useMemo } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AfterhoursTheme } from '@/constants/Colors';
+import { PointsIcon } from '@/components/PointsIcon';
 import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
+import { FriendsGoingBadge } from '@/components/social/FriendsGoing';
 import { CARD_MEDIA_HEIGHT } from './heroCarouselLayout';
 import { ButonPrimary } from '../ButonPrimary';
 
@@ -69,7 +71,7 @@ export function HeroEventCard({
 
           {/* Date pill in top-left corner */}
           <View style={styles.pointsPill}>
-            <Feather name="star" size={12} color={AfterhoursTheme.lime} />
+            <PointsIcon size={12} />
             <Text style={styles.statsText}>{event.total_points} POINTS</Text>
           </View>
 
@@ -93,6 +95,13 @@ export function HeroEventCard({
               <Text style={styles.hypedPillText}>HYPED</Text>
             </View>
           ) : null}
+
+          <FriendsGoingBadge
+            eventId={event.id}
+            eventName={event.artist_name}
+            variant="pill"
+            style={styles.friendsPill}
+          />
         </View>
 
         {/* Bottom info & primary JOIN action */}
@@ -188,6 +197,11 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 5,
+  },
+  friendsPill: {
+    position: 'absolute',
+    left: 12,
+    bottom: 14,
   },
   pointsPill: {
     position: 'absolute',

@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons'
 import { decode } from 'base64-arraybuffer'
 import * as ImagePicker from 'expo-image-picker'
-import { router } from 'expo-router'
+import { router, useFocusEffect } from 'expo-router'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -18,6 +18,9 @@ import {
 
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { EventListCard } from '@/components/events/EventListCard'
+import { PointsIcon } from '@/components/PointsIcon'
+import { FollowStats } from '@/components/social/FollowControls'
+import { fetchFollowStats, type FollowStats as FollowStatsData } from '@/lib/follows'
 import { AfterhoursTheme } from '@/constants/Colors'
 import {
   BusinessLocationsPicker,
@@ -153,6 +156,23 @@ export function AccountPanel({
   const [avatarRefreshKey, setAvatarRefreshKey] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
+  const [followStats, setFollowStats] = useState<FollowStatsData | null>(null)
+
+  const loadFollowStats = useCallback(async () => {
+    try {
+      setFollowStats(await fetchFollowStats(profile.id, profile.id))
+    } catch (caught) {
+      // Secondary info: keep the last known numbers
+      console.error('[AccountPanel] Could not load follow stats:', caught)
+    }
+  }, [profile.id])
+
+  // Refetch when returning to the profile, e.g. after following someone
+  useFocusEffect(
+    useCallback(() => {
+      void loadFollowStats()
+    }, [loadFollowStats])
+  )
   const [isError, setIsError] = useState(false)
   const [showPointsModal, setShowPointsModal] = useState(false)
   const [selectedPackageId, setSelectedPackageId] = useState<(typeof mockPointPackages)[number]['id']>(
@@ -367,6 +387,7 @@ export function AccountPanel({
     try {
       await Promise.all([
         refreshProfile(),
+        loadFollowStats(),
         isEditing
           ? Promise.resolve()
           : isBusiness
@@ -859,6 +880,17 @@ export function AccountPanel({
             </View>
           </View>
 
+          {!isEditing ? (
+            <View style={styles.followStatsWrap}>
+              <FollowStats
+                profileId={profile.id}
+                followers={followStats?.followers ?? null}
+                following={followStats?.following ?? null}
+                showFollowing={!isBusiness}
+              />
+            </View>
+          ) : null}
+
           {feedback && (
             <Text style={[styles.feedback, isError ? styles.errorFeedback : styles.successFeedback]}>
               {feedback}
@@ -898,7 +930,7 @@ export function AccountPanel({
                   <Text style={styles.points}>{profile.points}</Text>
                 </View>
                 <View style={styles.pointsIcon}>
-                  <Feather name="star" size={21} color={AfterhoursTheme.textDark} />
+                  <PointsIcon size={21} />
                 </View>
               </View>
               <View style={styles.pointsActions}>
@@ -1398,6 +1430,7 @@ export function AccountPanel({
 }
 
 const styles = StyleSheet.create({
+  followStatsWrap: { marginTop: 12 },
   scrollContent: { flexGrow: 1, paddingBottom: 28 },
   content: { width: '100%', maxWidth: 460, alignSelf: 'center', paddingHorizontal: 20 },
   eyebrow: { color: AfterhoursTheme.lime, fontSize: 10, fontWeight: '800', letterSpacing: 1.8, marginTop: 16 },
