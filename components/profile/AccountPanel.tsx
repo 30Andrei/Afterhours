@@ -130,6 +130,8 @@ export function AccountPanel({
   const {
     session,
     isBusiness,
+    isBusinessPending,
+    businessApproval,
     organizationName: contextOrgName,
     activityCities: contextCities,
     businessVoteThreshold,
@@ -377,6 +379,8 @@ export function AccountPanel({
   useEffect(() => {
     if (isEditing) return
     if (isBusiness) {
+      // Waiting for an admin: no business data to load (the server would refuse it anyway).
+      if (isBusinessPending) return
       void loadBusinessProfileEvents(citiesSignature)
     } else {
       void loadProfileEvents()
@@ -384,7 +388,7 @@ export function AccountPanel({
     return () => {
       profileEventsRequestId.current += 1
     }
-  }, [citiesSignature, isBusiness, isEditing, loadBusinessProfileEvents, loadProfileEvents])
+  }, [citiesSignature, isBusiness, isBusinessPending, isEditing, loadBusinessProfileEvents, loadProfileEvents])
 
   const handleRefresh = async () => {
     if (refreshing) return
@@ -398,7 +402,9 @@ export function AccountPanel({
         isEditing
           ? Promise.resolve()
           : isBusiness
-            ? loadBusinessProfileEvents(citiesSignature)
+            ? isBusinessPending
+              ? Promise.resolve()
+              : loadBusinessProfileEvents(citiesSignature)
             : loadProfileEvents(),
       ])
       setAvatarRefreshKey((current) => current + 1)
@@ -876,7 +882,27 @@ export function AccountPanel({
                       BUSINESS ACCOUNT
                     </Text>
                   </View>
-                </View> : ""
+                  {isBusinessPending ? (
+                    <View
+                      style={[
+                        styles.roleBadge,
+                        businessApproval === 'rejected' ? styles.statusBadgeRejected : styles.statusBadgePending,
+                      ]}>
+                      <Feather
+                        name={businessApproval === 'rejected' ? 'x-circle' : 'clock'}
+                        size={11}
+                        color={businessApproval === 'rejected' ? '#FF8888' : '#FFC94D'}
+                      />
+                      <Text
+                        style={[
+                          styles.roleBadgeText,
+                          { color: businessApproval === 'rejected' ? '#FF8888' : '#FFC94D' },
+                        ]}>
+                        {businessApproval === 'rejected' ? 'DECLINED' : 'PENDING APPROVAL'}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View> : null
               }
               
               <Text style={styles.username}>
@@ -913,7 +939,25 @@ export function AccountPanel({
             </Text>
           )}
 
-          {!isEditing && isBusiness ? (
+          {!isEditing && isBusinessPending ? (
+            <View style={styles.pendingCard}>
+              <View style={styles.pendingIcon}>
+                <Feather
+                  name={businessApproval === 'rejected' ? 'x' : 'clock'}
+                  size={20}
+                  color={businessApproval === 'rejected' ? '#FF8888' : '#FFC94D'}
+                />
+              </View>
+              <Text style={styles.pendingTitle}>
+                {businessApproval === 'rejected' ? 'REQUEST DECLINED' : 'WAITING FOR APPROVAL'}
+              </Text>
+              <Text style={styles.pendingText}>
+                {businessApproval === 'rejected'
+                  ? 'An admin declined this business account. Contact us if you think this is a mistake.'
+                  : 'An Afterhours admin reviews every new business account. Your business tools unlock as soon as it is approved — pull down to check again.'}
+              </Text>
+            </View>
+          ) : !isEditing && isBusiness ? (
             <View style={styles.pointsCard}>
               <View style={styles.pointsTopRow}>
                 <View style={{ flex: 1 }}>
@@ -1180,7 +1224,7 @@ export function AccountPanel({
             </View>
           ) : null}
 
-          {!isEditing && isBusiness ? (
+          {!isEditing && isBusiness && !isBusinessPending ? (
             <View style={styles.profileEvents}>
               {profileEventsError ? (
                 <View style={styles.profileEventsError}>
@@ -1527,7 +1571,7 @@ const styles = StyleSheet.create({
     backgroundColor: AfterhoursTheme.lime,
   },
   identityText: { flex: 1, minWidth: 0 },
-  roleBadgeRow: { flexDirection: 'row', marginBottom: 5 },
+  roleBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 5 },
   roleBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1551,6 +1595,39 @@ const styles = StyleSheet.create({
   },
   roleBadgeTextBusiness: {
     color: AfterhoursTheme.textDark,
+  },
+  statusBadgePending: {
+    borderColor: 'rgba(255, 201, 77, 0.5)',
+    backgroundColor: 'rgba(255, 201, 77, 0.1)',
+  },
+  statusBadgeRejected: {
+    borderColor: 'rgba(255, 136, 136, 0.5)',
+    backgroundColor: 'rgba(255, 136, 136, 0.1)',
+  },
+  pendingCard: {
+    alignItems: 'center',
+    padding: 20,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: AfterhoursTheme.surface,
+    marginBottom: 13,
+    gap: 8,
+  },
+  pendingIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  pendingTitle: { color: AfterhoursTheme.textPrimary, fontSize: 15, fontWeight: '900', letterSpacing: 0.6 },
+  pendingText: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
+    textAlign: 'center',
   },
   username: { color: AfterhoursTheme.textPrimary, fontSize: 18, fontWeight: '900' },
   email: { color: AfterhoursTheme.textSecondary, fontSize: 12, marginTop: 3 },

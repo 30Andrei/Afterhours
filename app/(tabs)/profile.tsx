@@ -14,7 +14,7 @@ import { LogoHeader } from '@/components/LogoHeader';
 import { haptics } from '@/lib/haptics';
 
 export default function ProfileTabScreen() {
-  const { session, profile, isLoading, error, refreshProfile } = useAuth();
+  const { session, profile, isLoading, error, refreshProfile, isAdmin } = useAuth();
 
   return (
     <GraffitiBackground>
@@ -22,6 +22,20 @@ export default function ProfileTabScreen() {
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View style={styles.topBar}>
           <LogoHeader/>
+          <View style={styles.topActions}>
+          {session && isAdmin ? (
+            <Pressable
+              onPress={() => {
+                haptics.light();
+                router.push('/admin' as never);
+              }}
+              hitSlop={10}
+              style={({ pressed }) => [styles.settingsButton, styles.adminButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Open admin panel">
+              <Ionicons name="shield-checkmark-outline" size={19} color={AfterhoursTheme.lime} />
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={() => {
               haptics.light();
@@ -33,6 +47,7 @@ export default function ProfileTabScreen() {
             accessibilityLabel="Open settings">
             <Ionicons name="settings-outline" size={20} color={AfterhoursTheme.textPrimary} />
           </Pressable>
+          </View>
         </View>
         {isLoading ? (
           <View style={styles.loading}>
@@ -76,6 +91,8 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
+  topActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  adminButton: { backgroundColor: 'rgba(212,255,0,0.12)' },
   pressed: { opacity: 0.7 },
   loading: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 26 },
   loadingText: { color: AfterhoursTheme.textSecondary, marginTop: 12, fontSize: 13 },
