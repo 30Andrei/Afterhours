@@ -1,5 +1,4 @@
 import {
-  BUSINESS_VOTE_THRESHOLD_MIN,
   fetchEventSummariesByIds,
   fetchEventsByCreatorId,
   fetchUpcomingEvents,
@@ -54,15 +53,14 @@ export async function fetchBusinessProfileEvents(
   }
 
   const upcomingEvents = await fetchUpcomingEvents()
-  const relevantEvents = upcomingEvents.filter(
-    (event) =>
-      event.total_points >= BUSINESS_VOTE_THRESHOLD_MIN &&
-      eventMatchesSelectedCities(event, activityCities)
+  const relevantEvents = upcomingEvents.filter((event) =>
+    eventMatchesSelectedCities(event, activityCities)
   )
   const eventsWithClaimStatus: Array<{
     event: EventSummary
     claimedByMe: boolean
     claimedByOrganization: boolean
+    participantCount: number
   }> = []
   const batchSize = 8
 
@@ -83,10 +81,13 @@ export async function fetchBusinessProfileEvents(
         }
 
         const claimedOrgName = data.claimed_org_name
+        const participantCount =
+          typeof data.total_rsvps === 'number' ? data.total_rsvps : 0
         return {
           event,
           claimedByMe: data.claimed_by_me === true,
           claimedByOrganization: typeof claimedOrgName === 'string' && claimedOrgName.length > 0,
+          participantCount,
         }
       })
     )
@@ -99,10 +100,10 @@ export async function fetchBusinessProfileEvents(
       .map(({ event }) => event),
     availableEvents: eventsWithClaimStatus
       .filter(
-        ({ event, claimedByMe, claimedByOrganization }) =>
+        ({ event, claimedByMe, claimedByOrganization, participantCount }) =>
           !claimedByMe &&
           !claimedByOrganization &&
-          event.total_points >= businessVoteThreshold
+          participantCount >= businessVoteThreshold
       )
       .map(({ event }) => event),
   }
