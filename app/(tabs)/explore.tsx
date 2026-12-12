@@ -1,17 +1,8 @@
 import { Feather } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import React, { useMemo, useState } from 'react'
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native'
+import React, { useState } from 'react'
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { EventListCard } from '@/components/events/EventListCard'
@@ -24,6 +15,7 @@ import { useAllUpcomingEvents } from '@/hooks/usePopularEvents'
 import { useUserLocation } from '@/hooks/useUserLocation'
 import { useAuth } from '@/lib/auth-context'
 import { EVENT_SEARCH_RADIUS_KM } from '@/lib/events'
+import { haptics } from '@/lib/haptics'
 import { useNotifications } from '@/lib/notifications'
 import Heading from '@/components/Heading'
 
@@ -33,21 +25,9 @@ export default function ExploreTabScreen() {
   const { session, refreshProfile } = useAuth()
   const { goingIds, reload: reloadGoingIds } = useGoingEventIds()
   const { unreadCount } = useNotifications(session?.user.id ?? null, coordinate)
-  const [searchVisible, setSearchVisible] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string | null>(null)
-
-  const displayedEvents = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase()
-    if (!query) return events
-
-    return events.filter((event) =>
-      [event.artist_name, event.venue_name, event.genre].some((value) =>
-        value.toLowerCase().includes(query)
-      )
-    )
-  }, [events, searchQuery])
+  const displayedEvents = events
 
   const handleRefresh = async () => {
     if (refreshing) return
@@ -98,59 +78,22 @@ export default function ExploreTabScreen() {
               />
               <Heading titlu="explore events" subtitlu="all of the events near you"/>
 
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filterBarContent}
-                style={styles.filterBar}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={searchVisible ? 'Close event search' : 'Search events'}
-                  onPress={() => router.push("/search")}
-                  style={({ pressed }) => [
-                    styles.filtersButton,
-                    searchVisible && styles.filtersButtonActive,
-                    pressed && styles.filterPressed,
-                  ]}>
-                  <Feather
-                    name="search"
-                    size={13}
-                    color={searchVisible ? AfterhoursTheme.textDark : AfterhoursTheme.lime}
-                  />
-                  <Text
-                    style={[
-                      styles.filtersButtonText,
-                      searchVisible && styles.filtersButtonTextActive,
-                    ]}>
-                    SEARCH
-                  </Text>
-                </Pressable>
-              </ScrollView>
-
-              {searchVisible ? (
-                <View style={styles.searchRow}>
-                  <Feather name="search" size={16} color={AfterhoursTheme.lime} />
-                  <TextInput
-                    value={searchQuery}
-                    onChangeText={setSearchQuery}
-                    autoFocus
-                    placeholder="Artist, venue, or genre"
-                    placeholderTextColor={AfterhoursTheme.textMuted}
-                    returnKeyType="search"
-                    style={styles.searchInput}
-                    accessibilityLabel="Search events"
-                  />
-                  {searchQuery ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Clear event search"
-                      hitSlop={8}
-                      onPress={() => setSearchQuery('')}>
-                      <Feather name="x" size={17} color={AfterhoursTheme.textSecondary} />
-                    </Pressable>
-                  ) : null}
+              <Pressable
+                accessibilityRole="search"
+                accessibilityLabel="Search events, people and businesses"
+                onPress={() => {
+                  haptics.selection()
+                  router.push('/search')
+                }}
+                style={({ pressed }) => [styles.searchBar, pressed && styles.searchBarPressed]}>
+                <Feather name="search" size={19} color={AfterhoursTheme.lime} />
+                <Text style={styles.searchPlaceholder} numberOfLines={1}>
+                  Search events, artists, people...
+                </Text>
+                <View style={styles.searchFilterHint}>
+                  <Feather name="sliders" size={15} color={AfterhoursTheme.textSecondary} />
                 </View>
-              ) : null}
+              </Pressable>
 
               {!isLoading && !coordinate ? (
                 <View style={styles.locationNotice}>
@@ -279,24 +222,39 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
   },
   filterPressed: { opacity: 0.78 },
-  searchRow: {
+  searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
     marginHorizontal: 20,
-    marginBottom: 16,
-    paddingHorizontal: 14,
-    minHeight: 46,
-    borderRadius: 12,
+    marginBottom: 18,
+    paddingLeft: 16,
+    paddingRight: 6,
+    height: 54,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: AfterhoursTheme.lime,
-    backgroundColor: AfterhoursTheme.surface,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
   },
-  searchInput: {
+  searchBarPressed: {
+    borderColor: AfterhoursTheme.lime,
+    transform: [{ scale: 0.985 }],
+  },
+  searchPlaceholder: {
     flex: 1,
-    color: AfterhoursTheme.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
+    color: AfterhoursTheme.textMuted,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  searchFilterHint: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: AfterhoursTheme.surface,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
   },
   locationNotice: {
     marginHorizontal: 20,
