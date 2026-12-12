@@ -9,6 +9,7 @@ import { AppIntro } from '@/components/AppIntro';
 import { ImageViewerProvider } from '@/components/ImageViewer';
 import { FriendsGoingProvider } from '@/components/social/FriendsGoing';
 import { AuthProvider } from '@/lib/auth-context';
+import { TutorialProvider } from '@/lib/tutorial';
 import { loadHapticsPreference } from '@/lib/haptics';
 
 export {
@@ -58,6 +59,7 @@ function RootLayoutNav() {
       <ThemeProvider value={DarkTheme}>
         <ImageViewerProvider>
         <FriendsGoingProvider>
+        <TutorialProvider>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0A0A0A' } }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="event/[id]" />
@@ -70,6 +72,7 @@ function RootLayoutNav() {
           <Stack.Screen name="admin" />
           <Stack.Screen name="modal" options={{ presentation: 'modal', headerShown: true }} />
         </Stack>
+        </TutorialProvider>
         </FriendsGoingProvider>
         </ImageViewerProvider>
       </ThemeProvider>

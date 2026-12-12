@@ -19,6 +19,7 @@ import { useAuth } from '@/lib/auth-context';
 import type { EventSummary } from '@/lib/events';
 import { useNotifications } from '@/lib/notifications';
 import { supabase } from '@/lib/supabase';
+import { TutorialTarget, useTutorialScroll } from '@/lib/tutorial-targets';
 import Heading from '@/components/Heading';
 
 /* Where a user's points balance lives. Change these to match your schema. */
@@ -116,6 +117,8 @@ function useMyPoints() {
  * - Explore events banner
  */
 export default function HomeScreen() {
+  // Lets the app tour scroll the Top 5 carousel fully into view.
+  const tutorialScrollRef = useTutorialScroll('home-scroll');
   const { locationLabel, coordinate, isLoading, refreshLocation } = useUserLocation();
   const { points, loading: pointsLoading, reload: reloadPoints } = useMyPoints();
   const { events, loading: eventsLoading, error: eventsError, reload: reloadEvents } =
@@ -185,6 +188,7 @@ export default function HomeScreen() {
       <StatusBar style="light" />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <ScrollView
+          ref={tutorialScrollRef}
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
@@ -207,15 +211,17 @@ export default function HomeScreen() {
 
             {refreshError ? <Text style={styles.refreshError}>{refreshError}</Text> : null}
 
-            <HeroCarousel
-              onJoinPress={handleJoinPress}
-              events={events}
-              loading={eventsLoading}
-              error={eventsError}
-              reload={reloadEvents}
-              goingIds={goingIds}
-              isBusiness={isBusiness}
-            />
+            <TutorialTarget id="home-top5" scalable>
+              <HeroCarousel
+                onJoinPress={handleJoinPress}
+                events={events}
+                loading={eventsLoading}
+                error={eventsError}
+                reload={reloadEvents}
+                goingIds={goingIds}
+                isBusiness={isBusiness}
+              />
+            </TutorialTarget>
 
             <ExploreBanner onExplorePress={handleExplorePress} />
           </View>

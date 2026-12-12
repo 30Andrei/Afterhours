@@ -16,6 +16,7 @@ import { useUserLocation } from '@/hooks/useUserLocation'
 import { useAuth } from '@/lib/auth-context'
 import { EVENT_SEARCH_RADIUS_KM } from '@/lib/events'
 import { haptics } from '@/lib/haptics'
+import { TutorialTarget } from '@/lib/tutorial-targets'
 import { useNotifications } from '@/lib/notifications'
 import Heading from '@/components/Heading'
 
@@ -78,6 +79,7 @@ export default function ExploreTabScreen() {
               />
               <Heading titlu="explore events" subtitlu="all of the events near you"/>
 
+              <TutorialTarget id="explore-search" style={styles.searchBarSlot}>
               <Pressable
                 accessibilityRole="search"
                 accessibilityLabel="Search events, people and businesses"
@@ -94,6 +96,7 @@ export default function ExploreTabScreen() {
                   <Feather name="sliders" size={15} color={AfterhoursTheme.textSecondary} />
                 </View>
               </Pressable>
+              </TutorialTarget>
 
               {!isLoading && !coordinate ? (
                 <View style={styles.locationNotice}>
@@ -222,12 +225,15 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
   },
   filterPressed: { opacity: 0.78 },
+  // Margins live on the slot so the tutorial spotlight hugs the bar itself.
+  searchBarSlot: {
+    marginHorizontal: 20,
+    marginBottom: 18,
+  },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginHorizontal: 20,
-    marginBottom: 18,
     paddingLeft: 16,
     paddingRight: 6,
     height: 54,

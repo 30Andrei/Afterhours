@@ -12,9 +12,11 @@ import { AfterhoursTheme } from '@/constants/Colors';
 import { useAuth } from '@/lib/auth-context';
 import { LogoHeader } from '@/components/LogoHeader';
 import { haptics } from '@/lib/haptics';
+import { useTutorial } from '@/lib/tutorial';
 
 export default function ProfileTabScreen() {
   const { session, profile, isLoading, error, refreshProfile, isAdmin } = useAuth();
+  const { start: startTutorial } = useTutorial();
 
   return (
     <GraffitiBackground>
@@ -23,6 +25,19 @@ export default function ProfileTabScreen() {
         <View style={styles.topBar}>
           <LogoHeader/>
           <View style={styles.topActions}>
+          {/* TEMPORARY: manual entry point for the guided tour while it's being tested */}
+          <Pressable
+            onPress={() => {
+              haptics.medium();
+              startTutorial();
+            }}
+            hitSlop={10}
+            style={({ pressed }) => [styles.tourButton, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Start the app tour">
+            <Ionicons name="sparkles-outline" size={14} color={AfterhoursTheme.textDark} />
+            <Text style={styles.tourButtonText}>TOUR</Text>
+          </Pressable>
           {session && isAdmin ? (
             <Pressable
               onPress={() => {
@@ -93,6 +108,21 @@ const styles = StyleSheet.create({
   },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   adminButton: { backgroundColor: 'rgba(212,255,0,0.12)' },
+  tourButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 17,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  tourButtonText: {
+    color: AfterhoursTheme.textDark,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
   pressed: { opacity: 0.7 },
   loading: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 26 },
   loadingText: { color: AfterhoursTheme.textSecondary, marginTop: 12, fontSize: 13 },

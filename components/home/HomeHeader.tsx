@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { AfterhoursTheme } from '@/constants/Colors';
 import { LogoHeader } from '../LogoHeader';
 import { haptics } from '@/lib/haptics';
+import { TutorialTarget } from '@/lib/tutorial-targets';
 
 interface HomeHeaderProps {
   locationLabel: string;
@@ -54,6 +55,7 @@ export function HomeHeader({
 
       <View style={styles.rightActions}>
           {onPressNotifications ? (
+            <TutorialTarget id="header-bell">
             <Pressable
               onPress={() => {
                 haptics.light();
@@ -76,6 +78,7 @@ export function HomeHeader({
                 </View>
               ) : null}
             </Pressable>
+            </TutorialTarget>
           ) : null}
       </View>
     </View>

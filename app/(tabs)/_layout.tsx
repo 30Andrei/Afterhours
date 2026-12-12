@@ -8,6 +8,13 @@ import { TabSwipeArea } from '@/components/navigation/TabSwipeArea';
 import { AfterhoursTheme } from '@/constants/Colors';
 import { useAuth } from '@/lib/auth-context';
 import { haptics } from '@/lib/haptics';
+import { TutorialTarget, useTutorialScroll } from '@/lib/tutorial-targets';
+
+/** The Home tab's outer ScrollView, registered so the app tour can scroll it. */
+function HomeScrollShell({ children }: { children: React.ReactNode }) {
+  const ref = useTutorialScroll('home-scroll');
+  return <ScrollView ref={ref}>{children}</ScrollView>;
+}
 
 // Swipe order skips Create: it opens only from the + button, and swiping is off on it
 const USER_TAB_ORDER = ['index', 'explore', 'my-events', 'profile'] as const;
@@ -39,7 +46,7 @@ export default function TabLayout() {
           routeName={route.name}
           onNavigate={(target) => navigation.navigate(target)}>
           {children}
-        </TabSwipeArea> : <ScrollView>{children}</ScrollView>
+        </TabSwipeArea> : <HomeScrollShell>{children}</HomeScrollShell>
       )}
       screenOptions={{
         headerShown: false,
@@ -69,11 +76,13 @@ export default function TabLayout() {
         options={{
           title: 'Explore',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'compass' : 'compass-outline'}
-              size={22}
-              color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
-            />
+            <TutorialTarget id="tab-explore">
+              <Ionicons
+                name={focused ? 'compass' : 'compass-outline'}
+                size={22}
+                color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
+              />
+            </TutorialTarget>
           ),
         }}
       />
@@ -86,9 +95,11 @@ export default function TabLayout() {
           tabBarItemStyle: isBusiness ? styles.hiddenTab : styles.tabItem,
           tabBarLabel: () => null,
           tabBarIcon: () => (
-            <View style={styles.createButton}>
-              <Feather name="plus" size={24} color={AfterhoursTheme.textDark} />
-            </View>
+            <TutorialTarget id="tab-create">
+              <View style={styles.createButton}>
+                <Feather name="plus" size={24} color={AfterhoursTheme.textDark} />
+              </View>
+            </TutorialTarget>
           ),
         }}
       />
@@ -100,11 +111,13 @@ export default function TabLayout() {
           href: isBusiness ? undefined : null,
           tabBarItemStyle: isBusiness ? styles.tabItem : styles.hiddenTab,
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'bar-chart' : 'bar-chart-outline'}
-              size={21}
-              color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
-            />
+            <TutorialTarget id="tab-business">
+              <Ionicons
+                name={focused ? 'bar-chart' : 'bar-chart-outline'}
+                size={21}
+                color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
+              />
+            </TutorialTarget>
           ),
         }}
       />
@@ -116,11 +129,13 @@ export default function TabLayout() {
           href: isBusiness ? null : undefined,
           tabBarItemStyle: isBusiness ? styles.hiddenTab : styles.tabItem,
           tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons
-              name="ticket-confirmation-outline"
-              size={21}
-              color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
-            />
+            <TutorialTarget id="tab-my-events">
+              <MaterialCommunityIcons
+                name="ticket-confirmation-outline"
+                size={21}
+                color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
+              />
+            </TutorialTarget>
           ),
         }}
       />
@@ -131,10 +146,12 @@ export default function TabLayout() {
           // Not signed in: the tab leads to sign in / sign up.
           title: session ? 'Profile' : 'Guest',
           tabBarIcon: ({ color, focused }) => (
-            <ProfileTabIcon
-              focused={focused}
-              color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
-            />
+            <TutorialTarget id="tab-profile">
+              <ProfileTabIcon
+                focused={focused}
+                color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
+              />
+            </TutorialTarget>
           ),
         }}
       />
