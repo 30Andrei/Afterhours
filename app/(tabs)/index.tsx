@@ -130,7 +130,10 @@ export default function HomeScreen() {
     events: nearbyEvents,
     loading: nearbyEventsLoading,
     error: nearbyEventsError,
-  } = useAllUpcomingEvents(coordinate, nearbyEventsVisible && !isLoading);
+  } = useAllUpcomingEvents(
+    coordinate,
+    nearbyEventsVisible && (!isLoading || coordinate !== null)
+  );
 
   const handleRefresh = useCallback(async () => {
     if (refreshing) return;

@@ -34,6 +34,11 @@ import {
   type ReportedEvent,
 } from '@/lib/admin'
 import { useAuth } from '@/lib/auth-context'
+import {
+  fetchClaimDropRequests,
+  reviewClaimDrop,
+  type ClaimDropRequest,
+} from '@/lib/hosting'
 import { haptics } from '@/lib/haptics'
 
 type Section = 'reports' | 'business' | 'users'
@@ -58,6 +63,9 @@ type PendingConfirm =
   | { kind: 'delete'; event: ReportedEvent }
   | { kind: 'dismiss'; event: ReportedEvent }
   | { kind: 'review'; request: BusinessRequest; approve: boolean }
+  | { kind: 'drop'; request: ClaimDropRequest; approve: boolean }
+
+type BusinessFilter = BusinessStatus | 'drops'
 
 export default function AdminScreen() {
   const { session, isAdmin, isLoading: authLoading, refreshProfile } = useAuth()
@@ -70,7 +78,9 @@ export default function AdminScreen() {
   const [reports, setReports] = useState<ReportedEvent[]>([])
   const [reportsLoading, setReportsLoading] = useState(false)
 
-  const [businessFilter, setBusinessFilter] = useState<BusinessStatus>('pending')
+  const [businessFilter, setBusinessFilter] = useState<BusinessFilter>('pending')
+  const [dropRequests, setDropRequests] = useState<ClaimDropRequest[]>([])
+  const [pendingDropCount, setPendingDropCount] = useState(0)
   const [requests, setRequests] = useState<BusinessRequest[]>([])
   const [pendingCount, setPendingCount] = useState<number | null>(null)
   const [requestsLoading, setRequestsLoading] = useState(false)
@@ -124,7 +134,30 @@ export default function AdminScreen() {
     } catch {
       // The list itself reports errors; the badge just stays hidden.
     }
+    try {
+      setPendingDropCount((await fetchClaimDropRequests('pending')).length)
+    } catch {
+      setPendingDropCount(0)
+    }
   }, [])
+
+  const loadDropRequests = useCallback(async () => {
+    setRequestsLoading(true)
+    try {
+      const rows = await fetchClaimDropRequests('pending')
+      setDropRequests(rows)
+      setPendingDropCount(rows.length)
+    } catch (caught) {
+      showNotice(adminErrorMessage(caught, 'Could not load drop requests.'), true)
+    } finally {
+      setRequestsLoading(false)
+    }
+  }, [showNotice])
+
+  const loadBusinessSection = useCallback(
+    (filter: BusinessFilter) => (filter === 'drops' ? loadDropRequests() : loadRequests(filter)),
+    [loadDropRequests, loadRequests]
+  )
 
   const loadUsers = useCallback(
     async (text: string) => {
@@ -155,8 +188,8 @@ export default function AdminScreen() {
 
   useEffect(() => {
     if (!isAdmin || section !== 'business') return
-    void loadRequests(businessFilter)
-  }, [businessFilter, isAdmin, loadRequests, section])
+    void loadBusinessSection(businessFilter)
+  }, [businessFilter, isAdmin, loadBusinessSection, section])
 
   useEffect(() => {
     if (!isAdmin || section !== 'users') return
@@ -173,7 +206,7 @@ export default function AdminScreen() {
         section === 'reports'
           ? loadReports()
           : section === 'business'
-            ? loadRequests(businessFilter)
+            ? loadBusinessSection(businessFilter)
             : loadUsers(query),
         loadPendingCount(),
       ])
@@ -199,6 +232,18 @@ export default function AdminScreen() {
         await dismissEventReports(confirm.event.event_id)
         setReports((current) => current.filter((item) => item.event_id !== confirm.event.event_id))
         showNotice(`Reports for “${confirm.event.artist_name}” dismissed.`)
+      } else if (confirm.kind === 'drop') {
+        await reviewClaimDrop(confirm.request.request_id, confirm.approve, '')
+        setDropRequests((current) =>
+          current.filter((item) => item.request_id !== confirm.request.request_id)
+        )
+        setPendingDropCount((current) => Math.max(0, current - 1))
+        const name = confirm.request.organization_name ?? 'The business'
+        showNotice(
+          confirm.approve
+            ? `${name} no longer hosts “${confirm.request.artist_name}”. It can be claimed again.`
+            : `${name} stays the host of “${confirm.request.artist_name}”.`
+        )
       } else {
         await reviewBusiness(confirm.request.id, confirm.approve)
         setRequests((current) => current.filter((item) => item.id !== confirm.request.id))
@@ -280,6 +325,24 @@ export default function AdminScreen() {
         destructive: false,
       }
     }
+    if (confirm.kind === 'drop') {
+      const host = confirm.request.organization_name ?? 'This business'
+      return confirm.approve
+        ? {
+            icon: 'log-out' as const,
+            title: 'Let them drop it?',
+            message: `${host} stops hosting “${confirm.request.artist_name}”. The date and ticket link are removed and other businesses can claim it.`,
+            confirmLabel: 'LET THEM DROP',
+            destructive: true,
+          }
+        : {
+            icon: 'shield' as const,
+            title: 'Keep them as host?',
+            message: `${host} stays responsible for “${confirm.request.artist_name}”.`,
+            confirmLabel: 'KEEP HOST',
+            destructive: false,
+          }
+    }
     const name = confirm.request.organization_name ?? `@${confirm.request.username}`
     return confirm.approve
       ? {
@@ -311,7 +374,7 @@ export default function AdminScreen() {
               item.key === 'reports'
                 ? reports.length
                 : item.key === 'business'
-                  ? pendingCount ?? 0
+                  ? (pendingCount ?? 0) + pendingDropCount
                   : 0
             return (
               <Pressable
@@ -453,7 +516,7 @@ export default function AdminScreen() {
           ) : section === 'business' ? (
             <>
               <View style={styles.filterRow}>
-                {(['pending', 'approved', 'rejected'] as const).map((status) => (
+                {(['pending', 'approved', 'rejected', 'drops'] as const).map((status) => (
                   <Pressable
                     key={status}
                     onPress={() => {
@@ -466,13 +529,84 @@ export default function AdminScreen() {
                         styles.filterChipText,
                         businessFilter === status && styles.filterChipTextActive,
                       ]}>
-                      {status === 'pending' ? 'WAITING' : status === 'approved' ? 'APPROVED' : 'DECLINED'}
+                      {status === 'pending'
+                        ? 'WAITING'
+                        : status === 'approved'
+                          ? 'APPROVED'
+                          : status === 'rejected'
+                            ? 'DECLINED'
+                            : `DROPS${pendingDropCount > 0 ? ` · ${pendingDropCount}` : ''}`}
                     </Text>
                   </Pressable>
                 ))}
               </View>
 
-              {requestsLoading && requests.length === 0 ? (
+              {businessFilter === 'drops' ? (
+                requestsLoading && dropRequests.length === 0 ? (
+                  <ActivityIndicator style={{ marginTop: 30 }} color={AfterhoursTheme.lime} />
+                ) : dropRequests.length === 0 ? (
+                  <View style={styles.empty}>
+                    <Feather name="log-out" size={28} color={AfterhoursTheme.textSecondary} />
+                    <Text style={styles.emptyTitle}>NO DROP REQUESTS</Text>
+                    <Text style={styles.emptyText}>
+                      When a business asks to stop hosting a claimed event, it shows up here.
+                    </Text>
+                  </View>
+                ) : (
+                  dropRequests.map((request) => (
+                    <View key={request.request_id} style={styles.card}>
+                      <Pressable
+                        onPress={() =>
+                          router.push({ pathname: '/event/[id]', params: { id: request.event_id } })
+                        }
+                        style={styles.businessTop}>
+                        <View style={styles.businessIcon}>
+                          <Feather name="log-out" size={18} color="#FF8888" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.cardTitle} numberOfLines={1}>
+                            {request.artist_name}
+                          </Text>
+                          <Text style={styles.cardMeta} numberOfLines={1}>
+                            {request.venue_name} · {formatDate(request.event_at)}
+                          </Text>
+                          <Text style={styles.cardMeta} numberOfLines={1}>
+                            Host: {request.organization_name ?? 'Unknown'}
+                            {request.business_username ? ` (@${request.business_username})` : ''}
+                          </Text>
+                        </View>
+                        <Feather name="chevron-right" size={18} color={AfterhoursTheme.textMuted} />
+                      </Pressable>
+                      <View style={styles.notes}>
+                        <Text style={styles.note}>“{request.reason}”</Text>
+                      </View>
+                      <Text style={styles.cardFoot}>Requested {formatDate(request.requested_at)}</Text>
+                      <View style={styles.actions}>
+                        <Pressable
+                          onPress={() => {
+                            haptics.light()
+                            setConfirmError(null)
+                            setConfirm({ kind: 'drop', request, approve: false })
+                          }}
+                          style={[styles.actionButton, styles.actionGhost]}>
+                          <Feather name="shield" size={14} color={AfterhoursTheme.textPrimary} />
+                          <Text style={styles.actionGhostText}>KEEP HOST</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            haptics.warning()
+                            setConfirmError(null)
+                            setConfirm({ kind: 'drop', request, approve: true })
+                          }}
+                          style={[styles.actionButton, styles.actionDanger]}>
+                          <Feather name="log-out" size={14} color="#FFFFFF" />
+                          <Text style={styles.actionDangerText}>LET THEM DROP</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ))
+                )
+              ) : requestsLoading && requests.length === 0 ? (
                 <ActivityIndicator style={{ marginTop: 30 }} color={AfterhoursTheme.lime} />
               ) : requests.length === 0 ? (
                 <View style={styles.empty}>
@@ -793,7 +927,7 @@ const styles = StyleSheet.create({
   actionDangerText: { color: '#FFFFFF', fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
   actionPrimary: { backgroundColor: AfterhoursTheme.lime },
   actionPrimaryText: { color: AfterhoursTheme.textDark, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
-  filterRow: { flexDirection: 'row', gap: 8 },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   filterChip: {
     paddingHorizontal: 14,
     height: 32,

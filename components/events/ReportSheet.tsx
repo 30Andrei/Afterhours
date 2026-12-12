@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { REPORT_REASONS, type ReportReason } from '@/lib/admin'
 import { haptics } from '@/lib/haptics'
+import { describeError } from '@/lib/hosting'
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web'
 
@@ -78,7 +79,7 @@ export function ReportSheet({
       setTimeout(onClose, 1600)
     } catch (caught) {
       haptics.error()
-      setError(caught instanceof Error ? caught.message : 'Could not send the report.')
+      setError(describeError(caught, 'Could not send the report.'))
     } finally {
       setBusy(false)
     }
