@@ -6,6 +6,7 @@ import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native
 import { AfterhoursTheme } from '@/constants/Colors';
 import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
 import { CARD_MEDIA_HEIGHT } from './heroCarouselLayout';
+import { ButonPrimary } from '../ButonPrimary';
 
 interface HeroEventCardProps {
   event: EventSummary;
@@ -102,17 +103,9 @@ export function HeroEventCard({
             ) : null}
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              event.scheduled ? 'View scheduled event tickets' : 'View event'
-            }
-            onPress={() => onJoinPress(event.id)}
-            style={styles.actionButton}>
-            <Text style={styles.actionButtonText}>
-              {event.scheduled ? 'GET TICKETS' : 'VIEW EVENT'}
-            </Text>
-          </Pressable>
+          <ButonPrimary onPress={() => onJoinPress(event.id)} text={event.scheduled ? 'GET TICKETS' : 'VIEW EVENT'}>
+
+          </ButonPrimary>
         </View>
 
         {/* Clean dark scrim over the whole card when positioned on the left/right edges */}

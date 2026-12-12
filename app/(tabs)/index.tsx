@@ -107,26 +107,6 @@ function useMyPoints() {
   return { points, loading, reload: load };
 }
 
-/** Compact balance card. Renders nothing when signed out or the balance is unavailable. */
-function PointsCard({ points, loading }: { points: number | null; loading: boolean }) {
-  if (points === null && !loading) return null;
-  return (
-    <View style={styles.pointsSection}>
-      <View style={styles.pointsCard}>
-        <View style={styles.pointsIcon}>
-          <Feather name="star" size={18} color={AfterhoursTheme.textDark} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.pointsLabel}>YOUR POINTS</Text>
-          <Text style={styles.pointsValue}>
-            {points === null ? '—' : points.toLocaleString('en-US')}
-          </Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
 /**
  * Afterhours Home (Index) Screen
  * - Minimal header (App name + real device city)
@@ -228,8 +208,6 @@ export default function HomeScreen() {
               error={eventsError}
               reload={reloadEvents}
             />
-
-            <PointsCard points={points} loading={pointsLoading} />
 
             <ExploreBanner onExplorePress={handleExplorePress} />
           </View>
