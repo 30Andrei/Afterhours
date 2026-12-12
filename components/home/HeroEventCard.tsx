@@ -286,8 +286,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
+    // Overlap the artwork by 2px with a solid background. Without it, the image's bottom edge
+    // lands on a sub-pixel while the card scales/tilts during swipe and a hairline flickers.
+    marginTop: -2,
+    backgroundColor: AfterhoursTheme.surface,
     paddingHorizontal: 16,
-    paddingTop: 4,
+    paddingTop: 6,
     paddingBottom: 16,
     gap: 12,
   },
