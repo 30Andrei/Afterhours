@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { EventDateTimeField } from '@/components/events/EventDateTimeField'
+import { EventMapPicker } from '@/components/events/EventMapPicker'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { haptics } from '@/lib/haptics'
 import {
@@ -24,12 +25,15 @@ import {
   formatHostedDate,
   normalizeTicketUrl,
   TICKETS_TBA_LABEL,
+  type HostedEventDetails,
 } from '@/lib/hosting'
 import { TrustCheck } from '@/components/business/TrustCheck'
 
 const SUCCESS_HOLD_MS = 3400
 
 type Choice = 'set' | 'tba'
+
+type Change = { label: string; from: string; to: string }
 
 /**
  * Claim confirmation + host details (date and ticket link, either can stay "dropping soon").
@@ -42,6 +46,7 @@ export function ClaimEventSheet({
   suggestedDate,
   initialHostedAt,
   initialTicketUrl,
+  initialDetails,
   onSubmit,
   onClose,
 }: {
@@ -52,7 +57,13 @@ export function ClaimEventSheet({
   suggestedDate: string | null
   initialHostedAt?: string | null
   initialTicketUrl?: string | null
-  onSubmit: (hostedAt: Date | null, ticketUrl: string | null) => Promise<void>
+  /** Edit mode: current artist / venue / location, which the host can change too. */
+  initialDetails?: HostedEventDetails | null
+  onSubmit: (
+    hostedAt: Date | null,
+    ticketUrl: string | null,
+    details?: HostedEventDetails
+  ) => Promise<void>
   onClose: () => void
 }) {
   const insets = useSafeAreaInsets()
@@ -61,6 +72,13 @@ export function ClaimEventSheet({
   const [ticketChoice, setTicketChoice] = useState<Choice>('tba')
   const [ticketUrl, setTicketUrl] = useState('')
   const [confirmed, setConfirmed] = useState(false)
+  const [artist, setArtist] = useState('')
+  const [venue, setVenue] = useState('')
+  const [coordinate, setCoordinate] = useState<{ latitude: number; longitude: number } | null>(null)
+  const [mapOpen, setMapOpen] = useState(false)
+  // Edit mode: the list of changes waiting for the host's confirmation.
+  const [pendingChanges, setPendingChanges] = useState<Change[] | null>(null)
+  const editsDetails = mode === 'edit' && !!initialDetails
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Claim mode only: form → processing (ring spins while the server works) → success (check).
@@ -90,6 +108,15 @@ export function ClaimEventSheet({
     setTicketChoice(initialTicketUrl ? 'set' : 'tba')
     setConfirmed(false)
     setError(null)
+    setArtist(initialDetails?.artistName ?? '')
+    setVenue(initialDetails?.venueName ?? '')
+    setCoordinate(
+      initialDetails ? { latitude: initialDetails.latitude, longitude: initialDetails.longitude } : null
+    )
+    setMapOpen(false)
+    setPendingChanges(null)
+    // initialDetails is rebuilt by the parent on every render: only reset when the sheet opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialHostedAt, initialTicketUrl, mode, suggestedDate, visible])
 
   const close = () => {
@@ -98,7 +125,7 @@ export function ClaimEventSheet({
     onClose()
   }
 
-  const submit = async () => {
+  const submit = async (alreadyConfirmed = false) => {
     if (busy) return
     if (mode === 'claim' && !confirmed) {
       haptics.warning()
@@ -119,11 +146,50 @@ export function ClaimEventSheet({
     }
 
     const hostedAt = dateChoice === 'set' ? date : null
+
+    let details: HostedEventDetails | undefined
+    if (editsDetails && initialDetails && coordinate) {
+      const cleanArtist = artist.trim()
+      const cleanVenue = venue.trim()
+      if (cleanArtist.length < 2 || cleanArtist.length > 100) {
+        haptics.error()
+        setError('Artist name must be 2–100 characters.')
+        return
+      }
+      if (cleanVenue.length < 2 || cleanVenue.length > 120) {
+        haptics.error()
+        setError('Venue name must be 2–120 characters.')
+        return
+      }
+      details = {
+        artistName: cleanArtist,
+        venueName: cleanVenue,
+        latitude: coordinate.latitude,
+        longitude: coordinate.longitude,
+      }
+
+      if (!alreadyConfirmed) {
+        const changes = describeChanges(initialDetails, details, initialHostedAt ?? null, hostedAt)
+        const ticketChanged = (initialTicketUrl ?? null) !== url
+        if (changes.length === 0 && !ticketChanged) {
+          onClose()
+          return
+        }
+        if (changes.length > 0) {
+          // Ask before changing the event.
+          haptics.warning()
+          setError(null)
+          setPendingChanges(changes)
+          return
+        }
+      }
+    }
+
     setBusy(true)
     setError(null)
     if (mode === 'claim') setPhase('processing')
     try {
-      await onSubmit(hostedAt, url)
+      await onSubmit(hostedAt, url, details)
       if (mode === 'claim') {
         // TrustCheck plays the success haptic in sync with the check.
         setClaimed({ hostedAt, ticketUrl: url })
@@ -143,6 +209,7 @@ export function ClaimEventSheet({
     } catch (caught) {
       haptics.error()
       setPhase('form')
+      setPendingChanges(null)
       setError(describeError(caught, 'Something went wrong.'))
     } finally {
       setBusy(false)
@@ -228,6 +295,63 @@ export function ClaimEventSheet({
                 </Animated.View>
               )}
             </View>
+          ) : pendingChanges ? (
+            <View>
+              <View style={styles.headerRow}>
+                <View style={styles.headerIcon}>
+                  <Feather name="alert-circle" size={16} color={AfterhoursTheme.lime} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.title}>CONFIRM CHANGES</Text>
+                  <Text style={styles.subtitle} numberOfLines={1}>
+                    {eventName}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.changeList}>
+                {pendingChanges.map((change) => (
+                  <View key={change.label} style={styles.changeRow}>
+                    <Text style={styles.changeLabel}>{change.label}</Text>
+                    <Text style={styles.changeFrom} numberOfLines={1}>
+                      {change.from}
+                    </Text>
+                    <View style={styles.changeToRow}>
+                      <Feather name="arrow-right" size={13} color={AfterhoursTheme.lime} />
+                      <Text style={styles.changeTo} numberOfLines={2}>
+                        {change.to}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+
+              {error ? <Text style={styles.error}>{error}</Text> : null}
+
+              <Pressable
+                onPress={() => void submit(true)}
+                disabled={busy}
+                style={({ pressed }) => [
+                  styles.submit,
+                  busy && styles.submitDisabled,
+                  pressed && { opacity: 0.85 },
+                ]}>
+                {busy ? (
+                  <ActivityIndicator color={AfterhoursTheme.textDark} />
+                ) : (
+                  <Text style={styles.submitText}>CONFIRM CHANGES</Text>
+                )}
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  if (busy) return
+                  haptics.selection()
+                  setPendingChanges(null)
+                }}
+                style={({ pressed }) => [styles.backButton, pressed && { opacity: 0.7 }]}>
+                <Text style={styles.backText}>GO BACK</Text>
+              </Pressable>
+            </View>
           ) : (
           <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <View style={styles.headerRow}>
@@ -244,6 +368,68 @@ export function ClaimEventSheet({
                 <Feather name="x" size={20} color={AfterhoursTheme.textSecondary} />
               </Pressable>
             </View>
+
+            {editsDetails ? (
+              <>
+                <Text style={styles.sectionLabel}>ARTIST</Text>
+                <View style={styles.inputRow}>
+                  <Feather name="mic" size={16} color={AfterhoursTheme.lime} />
+                  <TextInput
+                    value={artist}
+                    onChangeText={(text) => {
+                      setArtist(text)
+                      setError(null)
+                    }}
+                    placeholder="Artist name"
+                    placeholderTextColor={AfterhoursTheme.textMuted}
+                    maxLength={100}
+                    style={styles.input}
+                  />
+                </View>
+
+                <Text style={styles.sectionLabel}>VENUE</Text>
+                <View style={styles.inputRow}>
+                  <Feather name="map-pin" size={16} color={AfterhoursTheme.lime} />
+                  <TextInput
+                    value={venue}
+                    onChangeText={(text) => {
+                      setVenue(text)
+                      setError(null)
+                    }}
+                    placeholder="Venue name"
+                    placeholderTextColor={AfterhoursTheme.textMuted}
+                    maxLength={120}
+                    style={styles.input}
+                  />
+                </View>
+                <Pressable
+                  onPress={() => {
+                    haptics.selection()
+                    setMapOpen((open) => !open)
+                  }}
+                  style={({ pressed }) => [styles.mapToggle, pressed && { opacity: 0.7 }]}>
+                  <Feather name={mapOpen ? 'chevron-up' : 'navigation'} size={13} color={AfterhoursTheme.lime} />
+                  <Text style={styles.mapToggleText}>
+                    {mapOpen ? 'HIDE MAP' : 'MOVE THE PIN ON THE MAP'}
+                  </Text>
+                </Pressable>
+                {mapOpen ? (
+                  <>
+                    <Text style={styles.tbaHint}>Tap the map to place the pin at the new venue.</Text>
+                    <View style={[styles.mapWrap, styles.fieldGap]}>
+                      <EventMapPicker onSelect={setCoordinate} />
+                    </View>
+                    {coordinate &&
+                    initialDetails &&
+                    locationMoved(initialDetails, coordinate) ? (
+                      <Text style={styles.pinText}>
+                        New pin: {coordinate.latitude.toFixed(5)}, {coordinate.longitude.toFixed(5)}
+                      </Text>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            ) : null}
 
             <Text style={styles.sectionLabel}>WHEN IS IT GOING DOWN?</Text>
             <ChoiceToggle
@@ -333,7 +519,9 @@ export function ClaimEventSheet({
               {busy ? (
                 <ActivityIndicator color={AfterhoursTheme.textDark} />
               ) : (
-                <Text style={styles.submitText}>{mode === 'claim' ? 'CLAIM IT' : 'SAVE DETAILS'}</Text>
+                <Text style={styles.submitText}>
+                  {mode === 'claim' ? 'CLAIM IT' : editsDetails ? 'REVIEW CHANGES' : 'SAVE DETAILS'}
+                </Text>
               )}
             </Pressable>
           </ScrollView>
@@ -342,6 +530,44 @@ export function ClaimEventSheet({
       </KeyboardAvoidingView>
     </Modal>
   )
+}
+
+function locationMoved(
+  before: { latitude: number; longitude: number },
+  after: { latitude: number; longitude: number }
+) {
+  return (
+    Math.abs(before.latitude - after.latitude) > 0.00001 ||
+    Math.abs(before.longitude - after.longitude) > 0.00001
+  )
+}
+
+/** Human-readable list of what the host is about to change (same rules as the server). */
+function describeChanges(
+  before: HostedEventDetails,
+  after: HostedEventDetails,
+  hostedAtBefore: string | null,
+  hostedAtAfter: Date | null
+): Change[] {
+  const changes: Change[] = []
+  const beforeTime = hostedAtBefore ? Date.parse(hostedAtBefore) : null
+  const afterTime = hostedAtAfter ? hostedAtAfter.getTime() : null
+  if (beforeTime !== afterTime) {
+    changes.push({
+      label: 'DATE',
+      from: formatHostedDate(hostedAtBefore),
+      to: formatHostedDate(hostedAtAfter ? hostedAtAfter.toISOString() : null),
+    })
+  }
+  if (before.venueName !== after.venueName) {
+    changes.push({ label: 'VENUE', from: before.venueName, to: after.venueName })
+  } else if (locationMoved(before, after)) {
+    changes.push({ label: 'LOCATION', from: 'Previous pin', to: 'New pin on the map' })
+  }
+  if (before.artistName !== after.artistName) {
+    changes.push({ label: 'ARTIST', from: before.artistName, to: after.artistName })
+  }
+  return changes
 }
 
 function ChoiceToggle({
@@ -499,6 +725,34 @@ const styles = StyleSheet.create({
     backgroundColor: AfterhoursTheme.lime,
   },
   submitDisabled: { opacity: 0.4 },
+  mapToggle: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 10, alignSelf: 'flex-start' },
+  mapToggleText: { color: AfterhoursTheme.lime, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
+  mapWrap: { height: 220, borderRadius: 14, overflow: 'hidden' },
+  pinText: { color: AfterhoursTheme.textSecondary, fontSize: 11, fontWeight: '700', marginTop: 6 },
+  changeList: {
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    borderRadius: 14,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+  },
+  changeRow: {
+    padding: 12,
+    gap: 3,
+    borderBottomWidth: 1,
+    borderBottomColor: AfterhoursTheme.border,
+  },
+  changeLabel: { color: AfterhoursTheme.textSecondary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  changeFrom: {
+    color: AfterhoursTheme.textMuted,
+    fontSize: 13,
+    fontWeight: '600',
+    textDecorationLine: 'line-through',
+  },
+  changeToRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  changeTo: { flex: 1, color: AfterhoursTheme.textPrimary, fontSize: 14, fontWeight: '800' },
+  backButton: { alignItems: 'center', paddingVertical: 14 },
+  backText: { color: AfterhoursTheme.textSecondary, fontSize: 12, fontWeight: '900', letterSpacing: 0.8 },
   resultWrap: { alignItems: 'center', paddingTop: 4, paddingBottom: 8 },
   resultText: { alignItems: 'center', alignSelf: 'stretch' },
   resultTitle: {

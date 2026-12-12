@@ -33,8 +33,10 @@ import {
   fetchEventHosting,
   formatHostedDate,
   saveClaimDetails,
+  updateHostedEvent,
   TICKETS_TBA_LABEL,
   type EventHosting,
+  type HostedEventDetails,
 } from '@/lib/hosting'
 import {
   adminDeleteEvent,
@@ -691,12 +693,22 @@ export default function EventDetailsScreen() {
   }
 
   /** Called from the claim sheet after the business confirmed and filled in the details. */
-  const submitClaimSheet = async (hostedAt: Date | null, ticketUrl: string | null) => {
+  const submitClaimSheet = async (
+    hostedAt: Date | null,
+    ticketUrl: string | null,
+    details?: HostedEventDetails
+  ) => {
     if (!event) return
     if (claimSheet === 'edit') {
-      await saveClaimDetails(event.id, hostedAt, ticketUrl)
-      await loadHosting()
-      showSuccessToast('Event details updated.')
+      if (details) {
+        await updateHostedEvent(event.id, details, hostedAt, ticketUrl)
+        await Promise.all([loadHosting(), loadEvent(false)])
+        showSuccessToast('Event updated.')
+      } else {
+        await saveClaimDetails(event.id, hostedAt, ticketUrl)
+        await loadHosting()
+        showSuccessToast('Event details updated.')
+      }
       return
     }
 
@@ -1110,7 +1122,7 @@ export default function EventDetailsScreen() {
                               }}
                               style={({ pressed }) => [styles.hostEdit, pressed && styles.pressedSoft]}
                               accessibilityRole="button"
-                              accessibilityLabel="Edit date and ticket link">
+                              accessibilityLabel="Edit event details">
                               <Feather name="edit-3" size={13} color={AfterhoursTheme.lime} />
                               <Text style={styles.hostEditText}>EDIT</Text>
                             </Pressable>
@@ -1635,6 +1647,16 @@ export default function EventDetailsScreen() {
             suggestedDate={event.event_at}
             initialHostedAt={claimSheet === 'edit' ? hosting?.hosted_at ?? null : null}
             initialTicketUrl={claimSheet === 'edit' ? hosting?.ticket_url ?? null : null}
+            initialDetails={
+              claimSheet === 'edit'
+                ? {
+                    artistName: event.artist_name,
+                    venueName: event.venue_name,
+                    latitude: event.latitude,
+                    longitude: event.longitude,
+                  }
+                : null
+            }
             onSubmit={submitClaimSheet}
             onClose={() => setClaimSheet(null)}
           />

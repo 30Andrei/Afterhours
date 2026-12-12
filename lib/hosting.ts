@@ -131,6 +131,36 @@ export async function saveClaimDetails(eventId: string, hostedAt: Date | null, t
   if (error) throw error
 }
 
+/** What a host can change on a claimed event (besides date and ticket link). */
+export type HostedEventDetails = {
+  artistName: string
+  venueName: string
+  latitude: number
+  longitude: number
+}
+
+/** Host edit: artist, venue / location, date and ticket link in one transaction. */
+export async function updateHostedEvent(
+  eventId: string,
+  details: HostedEventDetails,
+  hostedAt: Date | null,
+  ticketUrl: string | null
+) {
+  const { error } = await supabase.rpc('update_hosted_event', {
+    p_event_id: eventId,
+    p_artist_name: details.artistName.trim(),
+    p_venue_name: details.venueName.trim(),
+    p_latitude: details.latitude,
+    p_longitude: details.longitude,
+    p_hosted_at: hostedAt ? hostedAt.toISOString() : null,
+    p_ticket_url: ticketUrl,
+  })
+  if (missingFunction(error)) {
+    throw new Error('Editing events is not set up on the server yet (apply the latest migration).')
+  }
+  if (error) throw new Error(describeError(error, 'Could not update this event.'))
+}
+
 export async function fetchMyHostedEvents(): Promise<MyHostedEvent[]> {
   const { data, error } = await supabase.rpc('get_my_hosted_events')
   if (missingFunction(error)) return []

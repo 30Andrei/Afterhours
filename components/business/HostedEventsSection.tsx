@@ -15,6 +15,7 @@ import {
   formatHostedDate,
   requestClaimDrop,
   saveClaimDetails,
+  updateHostedEvent,
   TICKETS_TBA_LABEL,
   type MyHostedEvent,
 } from '@/lib/hosting'
@@ -238,10 +239,25 @@ export function HostedEventsSection({ refreshKey }: { refreshKey: number }) {
         suggestedDate={editRow?.event.event_at ?? null}
         initialHostedAt={editRow?.hosted_at ?? null}
         initialTicketUrl={editRow?.ticket_url ?? null}
-        onSubmit={async (hostedAt, ticketUrl) => {
+        initialDetails={
+          editRow
+            ? {
+                artistName: editRow.event.artist_name,
+                venueName: editRow.event.venue_name,
+                latitude: editRow.event.latitude,
+                longitude: editRow.event.longitude,
+              }
+            : null
+        }
+        onSubmit={async (hostedAt, ticketUrl, details) => {
           if (!editRow) return
-          await saveClaimDetails(editRow.event_id, hostedAt, ticketUrl)
-          setNotice('Details saved.')
+          if (details) {
+            await updateHostedEvent(editRow.event_id, details, hostedAt, ticketUrl)
+            setNotice('Event updated.')
+          } else {
+            await saveClaimDetails(editRow.event_id, hostedAt, ticketUrl)
+            setNotice('Details saved.')
+          }
           await load()
         }}
         onClose={() => setEditRow(null)}
