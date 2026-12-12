@@ -568,6 +568,7 @@ export default function EventDetailsScreen() {
   /** Called by the hype sheet. Resolves with the remaining balance; errors are shown inside the sheet. */
   const investPoints = async (amount: number): Promise<number> => {
     if (!event || !session || !profile) throw new Error('Sign in to hype this event.')
+    if (!rsvp) throw new Error('Say you’re going before you hype this event.')
     if (!Number.isSafeInteger(amount) || amount < 1) {
       throw new Error('Enter a whole number of at least one point.')
     }
@@ -1105,7 +1106,7 @@ export default function EventDetailsScreen() {
                             }
                             style={styles.hostIdentity}>
                             <View style={styles.hostIcon}>
-                              <Feather name="briefcase" size={16} color={AfterhoursTheme.textDark} />
+                              <Feather name="speaker" size={16} color={AfterhoursTheme.textDark} />
                             </View>
                             <View style={{ flex: 1 }}>
                               <Text style={styles.hostEyebrow}>HOSTED BY</Text>
@@ -1426,6 +1427,23 @@ export default function EventDetailsScreen() {
                       </View>
                     ) : (
                       <>
+                        {!rsvp && pointsSpent > 0 ? (
+                          // Opted out after hyping: the points stay with the event, so keep showing them.
+                          // HYPE IT UP stays hidden (showHypeBar needs an RSVP) until they join again.
+                          <View style={styles.investedCard}>
+                            <View style={styles.hypeLabelRow}>
+                              <Feather name="zap" size={12} color={AfterhoursTheme.lime} />
+                              <Text style={styles.hypeLabel}>YOUR HYPE</Text>
+                            </View>
+                            <View style={styles.hypeValueRow}>
+                              <AnimatedCounter value={pointsSpent} style={styles.hypeValue} />
+                              <Text style={styles.hypeUnit}>PTS</Text>
+                            </View>
+                            <Text style={styles.hypeHint}>
+                              Still backing this night. Say you’re going again to hype it up more.
+                            </Text>
+                          </View>
+                        ) : null}
                         {!rsvp ? (
                           <View style={styles.actionCard} pointerEvents={busy ? 'none' : 'auto'}>
                             <View style={styles.joinHeader}>
@@ -2147,6 +2165,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#101010',
     borderWidth: 1,
     borderColor: AfterhoursTheme.border,
+  },
+  investedCard: {
+    backgroundColor: AfterhoursTheme.surface,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    borderRadius: 16,
+    padding: 16,
+    gap: 4,
+    marginTop: 14,
+    marginBottom: 14,
   },
   hypeStatMain: { flex: 1.3, justifyContent: 'center', gap: 2 },
   hypeLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },

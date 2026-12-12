@@ -63,6 +63,8 @@ function RootLayoutNav() {
           <Stack.Screen name="event/[id]" />
           <Stack.Screen name="event-analytics/[id]" />
           <Stack.Screen name="notifications" />
+          {/* Fade in so the search bar's own grow-in animation is the star of the transition */}
+          <Stack.Screen name="search" options={{ animation: 'fade', animationDuration: 200 }} />
           <Stack.Screen name="settings" />
           <Stack.Screen name="follows/[id]" />
           <Stack.Screen name="admin" />

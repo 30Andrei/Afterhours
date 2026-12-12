@@ -4,8 +4,11 @@ import { StatusBar } from 'expo-status-bar'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   FlatList,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -89,6 +92,59 @@ export default function SearchScreen() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const requestId = useRef(0)
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const [inputFocused, setInputFocused] = useState(false)
+
+  // Opening animation: the bar grows into place first, then the rest cascades in below it.
+  const barAnim = useRef(new Animated.Value(0)).current
+  const titleAnim = useRef(new Animated.Value(0)).current
+  const tabsAnim = useRef(new Animated.Value(0)).current
+  const listAnim = useRef(new Animated.Value(0)).current
+
+  useEffect(() => {
+    const useNativeDriver = Platform.OS !== 'web'
+    const rise = (value: Animated.Value) =>
+      Animated.timing(value, {
+        toValue: 1,
+        duration: 320,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver,
+      })
+
+    const animation = Animated.parallel([
+      Animated.spring(barAnim, {
+        toValue: 1,
+        damping: 16,
+        stiffness: 170,
+        mass: 0.9,
+        useNativeDriver,
+      }),
+      Animated.stagger(70, [rise(titleAnim), rise(tabsAnim), rise(listAnim)]),
+    ])
+    animation.start()
+
+    // Focus after the bar has settled, so the keyboard doesn't fight the screen transition.
+    const focusTimer = setTimeout(() => inputRef.current?.focus(), 280)
+    return () => {
+      animation.stop()
+      clearTimeout(focusTimer)
+    }
+  }, [barAnim, listAnim, tabsAnim, titleAnim])
+
+  const riseStyle = (value: Animated.Value, distance = 14) => ({
+    opacity: value,
+    transform: [
+      { translateY: value.interpolate({ inputRange: [0, 1], outputRange: [distance, 0] }) },
+    ],
+  })
+
+  const barStyle = {
+    opacity: barAnim.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }),
+    transform: [
+      { translateY: barAnim.interpolate({ inputRange: [0, 1], outputRange: [36, 0] }) },
+      { scaleX: barAnim.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) },
+    ],
+  }
 
   const activeTab = CATEGORY_TABS.find((tab) => tab.key === category) ?? CATEGORY_TABS[0]
   const activeFilterCount = countActiveFilters(filters)
@@ -326,13 +382,17 @@ export default function SearchScreen() {
         </View>
 
         <View style={styles.headerBlock}>
-          <Text style={styles.screenTitle}>SEARCH</Text>
+          <Animated.Text style={[styles.screenTitle, riseStyle(titleAnim, 10)]}>SEARCH</Animated.Text>
 
-          <View style={styles.searchBar}>
-            <Feather name="search" size={18} color={AfterhoursTheme.lime} />
+          <Animated.View
+            style={[styles.searchBar, inputFocused && styles.searchBarFocused, barStyle]}>
+            <Feather name="search" size={19} color={AfterhoursTheme.lime} />
             <TextInput
+              ref={inputRef}
               value={query}
               onChangeText={setQuery}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
               placeholder={activeTab.placeholder}
               placeholderTextColor={AfterhoursTheme.textMuted}
               autoCapitalize="none"
@@ -349,8 +409,9 @@ export default function SearchScreen() {
                 <Feather name="x" size={17} color={AfterhoursTheme.textSecondary} />
               </Pressable>
             ) : null}
-          </View>
+          </Animated.View>
 
+          <Animated.View style={riseStyle(tabsAnim)}>
           <View style={styles.tabsRow}>
             {CATEGORY_TABS.map((tab) => {
               const isActive = tab.key === category
@@ -435,8 +496,10 @@ export default function SearchScreen() {
               ))}
             </ScrollView>
           ) : null}
+          </Animated.View>
         </View>
 
+        <Animated.View style={[styles.resultsArea, riseStyle(listAnim, 20)]}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>{sectionLabel}</Text>
           {!loading &&
@@ -473,6 +536,7 @@ export default function SearchScreen() {
             }
           />
         )}
+        </Animated.View>
         {category === 'events' ? (
           <ExploreFiltersModal
             visible={filtersVisible}
@@ -525,19 +589,26 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    minHeight: 48,
-    paddingHorizontal: 14,
-    borderRadius: 14,
+    gap: 12,
+    height: 54,
+    paddingHorizontal: 16,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: AfterhoursTheme.border,
     backgroundColor: AfterhoursTheme.surfaceElevated,
   },
+  searchBarFocused: {
+    borderColor: AfterhoursTheme.lime,
+  },
   searchInput: {
     flex: 1,
     color: AfterhoursTheme.textPrimary,
-    fontSize: 15,
+    fontSize: 16,
+    fontWeight: '600',
     paddingVertical: 10,
+  },
+  resultsArea: {
+    flex: 1,
   },
   tabsRow: {
     flexDirection: 'row',
