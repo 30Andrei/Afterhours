@@ -1,5 +1,5 @@
 import * as Location from 'expo-location';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
 import type { MapCoordinate } from '@/lib/events';
@@ -62,77 +62,127 @@ async function reverseGeocodeWeb(latitude: number, longitude: number): Promise<s
   return formatCityCountry(city, addr?.country_code);
 }
 
-/**
- * Requests foreground location permission and resolves the user's real city.
- */
-export function useUserLocation(): UserLocationState {
-  const [locationLabel, setLocationLabel] = useState<string>('LOCATING...');
-  const [coordinate, setCoordinate] = useState<MapCoordinate | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [permissionDenied, setPermissionDenied] = useState<boolean>(false);
+// ---------------------------------------------------------------------------
+// Shared store: every screen reads the same location. Without it each tab started its own
+// permission + GPS request; on Android concurrent permission requests can stall, leaving
+// later tabs stuck on "LOCATING..." even though another tab had already located the user.
+// ---------------------------------------------------------------------------
 
-  const refreshLocation = useCallback(async () => {
-    setIsLoading(true);
+interface LocationSnapshot {
+  locationLabel: string;
+  coordinate: MapCoordinate | null;
+  isLoading: boolean;
+  permissionDenied: boolean;
+}
+
+let snapshot: LocationSnapshot = {
+  locationLabel: 'LOCATING...',
+  coordinate: null,
+  isLoading: true,
+  permissionDenied: false,
+};
+let hasRequested = false;
+let inFlight: Promise<void> | null = null;
+const listeners = new Set<() => void>();
+
+function setSnapshot(patch: Partial<LocationSnapshot>) {
+  snapshot = { ...snapshot, ...patch };
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSnapshot() {
+  return snapshot;
+}
+
+async function resolveLocation(): Promise<void> {
+  setSnapshot({ isLoading: true });
+  try {
+    const { status } = await Location.requestForegroundPermissionsAsync();
+
+    if (status !== Location.PermissionStatus.GRANTED) {
+      setSnapshot({ permissionDenied: true, locationLabel: FALLBACK_LOCATION, coordinate: null });
+      return;
+    }
+
+    setSnapshot({ permissionDenied: false });
+
+    // getCurrentPositionAsync can hang for a long time on Android when there is no recent fix
+    // (typically the first launch). Cap it and fall back to the last known position.
+    let position: Location.LocationObject;
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
+      position = await withTimeout(
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        LOCATION_TIMEOUT_MS,
+      );
+    } catch (locationError) {
+      const lastKnown = await Location.getLastKnownPositionAsync().catch(() => null);
+      if (!lastKnown) throw locationError;
+      position = lastKnown;
+    }
 
-      if (status !== Location.PermissionStatus.GRANTED) {
-        setPermissionDenied(true);
-        setLocationLabel(FALLBACK_LOCATION);
-        setCoordinate(null);
-        return;
-      }
+    const { latitude, longitude } = position.coords;
+    setSnapshot({ coordinate: { latitude, longitude } });
+    let resolvedLabel: string | null = null;
 
-      setPermissionDenied(false);
-
-      // getCurrentPositionAsync can hang for a long time on Android when there is no recent fix
-      // (typically the first launch). Cap it and fall back to the last known position.
-      let position: Location.LocationObject;
-      try {
-        position = await withTimeout(
-          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+    try {
+      if (Platform.OS !== 'web') {
+        const addresses = await withTimeout(
+          Location.reverseGeocodeAsync({ latitude, longitude }),
           LOCATION_TIMEOUT_MS,
         );
-      } catch (locationError) {
-        const lastKnown = await Location.getLastKnownPositionAsync().catch(() => null);
-        if (!lastKnown) throw locationError;
-        position = lastKnown;
+        const first = addresses[0];
+        resolvedLabel = formatCityCountry(
+          first?.city || first?.subregion || first?.region,
+          first?.isoCountryCode,
+        );
+      } else {
+        resolvedLabel = await withTimeout(reverseGeocodeWeb(latitude, longitude), LOCATION_TIMEOUT_MS);
       }
-
-      const { latitude, longitude } = position.coords;
-      setCoordinate({ latitude, longitude });
-      let resolvedLabel: string | null = null;
-
-      try {
-        if (Platform.OS !== 'web') {
-          const addresses = await withTimeout(
-            Location.reverseGeocodeAsync({ latitude, longitude }),
-            LOCATION_TIMEOUT_MS,
-          );
-          const first = addresses[0];
-          resolvedLabel = formatCityCountry(
-            first?.city || first?.subregion || first?.region,
-            first?.isoCountryCode,
-          );
-        } else {
-          resolvedLabel = await withTimeout(reverseGeocodeWeb(latitude, longitude), LOCATION_TIMEOUT_MS);
-        }
-      } catch {
-        resolvedLabel = null;
-      }
-
-      setLocationLabel(resolvedLabel ?? FALLBACK_LOCATION);
     } catch {
-      setLocationLabel(FALLBACK_LOCATION);
-      setCoordinate(null);
-    } finally {
-      setIsLoading(false);
+      resolvedLabel = null;
     }
-  }, []);
+
+    setSnapshot({ locationLabel: resolvedLabel ?? FALLBACK_LOCATION });
+  } catch {
+    // Keep a coordinate we already had: a failed refresh shouldn't wipe a working location.
+    setSnapshot({
+      locationLabel: snapshot.coordinate ? snapshot.locationLabel : FALLBACK_LOCATION,
+    });
+  } finally {
+    setSnapshot({ isLoading: false });
+  }
+}
+
+/** Starts a location request, or joins the one already running. */
+function requestLocation(): Promise<void> {
+  hasRequested = true;
+  if (!inFlight) {
+    inFlight = resolveLocation().finally(() => {
+      inFlight = null;
+    });
+  }
+  return inFlight;
+}
+
+/**
+ * Requests foreground location permission and resolves the user's real city.
+ * The result is shared across all screens; only the first mount triggers a request.
+ */
+export function useUserLocation(): UserLocationState {
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
   useEffect(() => {
-    refreshLocation();
-  }, [refreshLocation]);
+    if (!hasRequested) void requestLocation();
+  }, []);
 
-  return { locationLabel, coordinate, isLoading, permissionDenied, refreshLocation };
+  const refreshLocation = useCallback(() => requestLocation(), []);
+
+  return { ...state, refreshLocation };
 }
