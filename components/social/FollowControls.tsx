@@ -119,7 +119,8 @@ export function FollowStats({
 
   return (
     <View style={[styles.statsCard, bare && styles.statsBare]}>
-      <View style={styles.statsRow}>
+      {/* Inside another card without the rank below, the card's own padding is the bottom gap. */}
+      <View style={[styles.statsRow, bare && !showRank && styles.statsRowBareEnd]}>
         <StatItem label="FOLLOWERS" value={followers} onPress={() => open('followers')} />
         {showFollowing ? (
           <>
@@ -191,23 +192,32 @@ const styles = StyleSheet.create({
   },
   statsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
     justifyContent: 'center',
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
+  statsRowBareEnd: { paddingBottom: 0, paddingTop: 14 },
   rankDivider: {
     height: 1,
     alignSelf: 'stretch',
     backgroundColor: AfterhoursTheme.border,
   },
   statsBare: { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent', paddingVertical: 0 },
-  stat: { flex: 1, alignItems: 'center', gap: 2, paddingVertical: 2 },
+  stat: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, paddingVertical: 2 },
   statValue: {
     color: AfterhoursTheme.textPrimary,
     fontSize: 19,
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
   },
-  statLabel: { color: AfterhoursTheme.textSecondary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  statLabel: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    // letterSpacing also adds space after the last letter; balance it so the label is centered
+    paddingLeft: 0.8,
+    textAlign: 'center',
+  },
   statDivider: { width: 1, alignSelf: 'stretch', backgroundColor: AfterhoursTheme.border },
 })

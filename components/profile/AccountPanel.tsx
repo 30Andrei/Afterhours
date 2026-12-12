@@ -1508,7 +1508,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: AfterhoursTheme.border,
     marginTop: 14,
-    paddingTop: 12,
+    // No extra top padding: the stats row pads itself evenly above and below.
   },
   identityRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   scrollContent: { flexGrow: 1, paddingBottom: 28 },
