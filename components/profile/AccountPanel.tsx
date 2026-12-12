@@ -35,6 +35,7 @@ import {
   type ProfileVotedEvent,
 } from '@/lib/profile-events'
 import { supabase } from '@/lib/supabase'
+import { haptics } from '@/lib/haptics'
 
 type Sex = Profile['sex']
 const sexOptions: Sex[] = ['Male', 'Female', 'Other / Prefer not to say']
@@ -257,6 +258,10 @@ export function AccountPanel({
   )
 
   const setNotice = (message: string, error = false) => {
+    if (message) {
+      if (error) haptics.error()
+      else haptics.success()
+    }
     setFeedback(message)
     setIsError(error)
   }
@@ -757,6 +762,7 @@ export function AccountPanel({
   }
 
   const handleSignOut = async () => {
+    haptics.medium()
     setFeedback(null)
     try {
       const { error } = await supabase.auth.signOut()
@@ -1026,7 +1032,10 @@ export function AccountPanel({
                     {sexOptions.map((option) => (
                       <Pressable
                         key={option}
-                        onPress={() => setSex(option)}
+                        onPress={() => {
+                          haptics.selection()
+                          setSex(option)
+                        }}
                         style={[styles.sexOption, sex === option && styles.sexOptionActive]}>
                         <Text style={[styles.sexText, sex === option && styles.sexTextActive]}>
                           {option}
@@ -1317,7 +1326,10 @@ export function AccountPanel({
                     return (
                       <Pressable
                         key={pack.id}
-                        onPress={() => setSelectedPackageId(pack.id)}
+                        onPress={() => {
+                          haptics.selection()
+                          setSelectedPackageId(pack.id)
+                        }}
                         style={[styles.modalPackage, selected && styles.modalPackageSelected]}
                         accessibilityRole="button"
                         accessibilityState={{ selected }}>
@@ -1378,7 +1390,10 @@ export function AccountPanel({
                   DEMO CHECKOUT · NO PAYMENT WILL BE TAKEN
                 </Text>
                 <Pressable
-                  onPress={() => setMockPurchaseComplete(true)}
+                  onPress={() => {
+                    haptics.success()
+                    setMockPurchaseComplete(true)
+                  }}
                   style={styles.modalPrimary}
                   accessibilityRole="button">
                   <Feather name="shopping-bag" size={16} color={AfterhoursTheme.textDark} />

@@ -18,6 +18,7 @@ import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { useUserLocation } from '@/hooks/useUserLocation'
 import { useNotifications, type NotificationRecord } from '@/lib/notifications'
+import { haptics } from '@/lib/haptics'
 
 function formatNotificationDate(value: string) {
   return new Intl.DateTimeFormat('en-GB', {
@@ -102,6 +103,7 @@ export default function NotificationsScreen() {
   }, [refreshing, reload])
 
   const handleNotificationPress = (notification: NotificationRecord) => {
+    haptics.light()
     void markRead(notification.id)
     router.push({
       pathname: '/event/[id]',
@@ -123,7 +125,10 @@ export default function NotificationsScreen() {
           </Pressable>
           <Text style={styles.headerTitle}>NOTIFICATIONS</Text>
           <Pressable
-            onPress={() => void markAllRead()}
+            onPress={() => {
+              haptics.success()
+              void markAllRead()
+            }}
             disabled={notifications.every((notification) => notification.read_at !== null)}
             accessibilityRole="button"
             accessibilityLabel="Mark all notifications read">

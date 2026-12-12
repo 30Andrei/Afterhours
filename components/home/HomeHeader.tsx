@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { AfterhoursTheme } from '@/constants/Colors';
 import { LogoHeader } from '../LogoHeader';
+import { haptics } from '@/lib/haptics';
 
 interface HomeHeaderProps {
   locationLabel: string;
@@ -33,7 +34,10 @@ export function HomeHeader({
         </View>
 
         <Pressable
-          onPress={onPressLocation}
+          onPress={() => {
+            haptics.light();
+            onPressLocation();
+          }}
           hitSlop={10}
           style={({ pressed }) => [styles.locationButton, pressed && styles.pressed]}
           accessibilityRole="button"
@@ -51,7 +55,10 @@ export function HomeHeader({
       <View style={styles.rightActions}>
           {onPressNotifications ? (
             <Pressable
-              onPress={onPressNotifications}
+              onPress={() => {
+                haptics.light();
+                onPressNotifications();
+              }}
               hitSlop={10}
               style={({ pressed }) => [styles.notificationButton, pressed && styles.pressed]}
               accessibilityRole="button"
