@@ -1,0 +1,7 @@
+project_id = "afterhours"
+
+[functions.username-login]
+verify_jwt = false
+
+[functions.send-push]
+verify_jwt = false

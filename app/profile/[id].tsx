@@ -1,0 +1,601 @@
+import { Feather } from '@expo/vector-icons'
+import { router, useLocalSearchParams } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+
+import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
+import { EventListCard } from '@/components/events/EventListCard'
+import { GraffitiBackground } from '@/components/home/GraffitiBackground'
+import { AfterhoursTheme } from '@/constants/Colors'
+import {
+  fetchEventSummariesByIds,
+  fetchEventsByCreatorId,
+  type EventSummary,
+} from '@/lib/events'
+import { supabase } from '@/lib/supabase'
+
+type PublicProfile = {
+  username: string
+  avatar_path: string | null
+  points: number
+}
+
+type VotedEvent = EventSummary & {
+  points_spent: number
+}
+
+type ProfileFeedItem =
+  | { id: string; kind: 'heading'; title: string; subtitle?: string }
+  | { id: string; kind: 'organized'; event: EventSummary }
+  | { id: string; kind: 'voted'; event: VotedEvent }
+  | { id: string; kind: 'empty'; message: string }
+
+const promoterRanks = [
+  { name: 'Newbie', range: '0–5 events', maxEvents: 5 },
+  { name: 'Rising Hype', range: '6–10 events', maxEvents: 10 },
+  { name: 'Crowd Favourite', range: '11–20 events', maxEvents: 20 },
+  { name: 'Certified Promoter', range: '21–40 events', maxEvents: 40 },
+  { name: 'Legend', range: '41+ events', maxEvents: Number.POSITIVE_INFINITY },
+] as const
+
+function getPromoterRank(eventCount: number) {
+  return promoterRanks.find((rank) => eventCount <= rank.maxEvents) ?? promoterRanks[0]
+}
+
+export default function UserProfileScreen() {
+  const { id } = useLocalSearchParams<{ id?: string | string[] }>()
+  const profileId = Array.isArray(id) ? id[0] : id
+  const [profile, setProfile] = useState<PublicProfile | null>(null)
+  const [events, setEvents] = useState<EventSummary[]>([])
+  const [votedEvents, setVotedEvents] = useState<VotedEvent[]>([])
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [showRankRange, setShowRankRange] = useState(false)
+  const requestId = useRef(0)
+
+  const loadProfile = useCallback(
+    async (showLoading = true) => {
+      const currentRequestId = ++requestId.current
+      if (!profileId) {
+        setProfile(null)
+        setEvents([])
+        setVotedEvents([])
+        setError('This profile could not be found.')
+        setLoading(false)
+        return
+      }
+
+      if (showLoading) {
+        setLoading(true)
+        setProfile(null)
+        setEvents([])
+        setVotedEvents([])
+      }
+      setError(null)
+
+      try {
+        const [profileResult, profileEvents, votesResult] = await Promise.all([
+          supabase
+            .from('profiles')
+            .select('username, avatar_path, points')
+            .eq('id', profileId)
+            .maybeSingle(),
+          fetchEventsByCreatorId(profileId),
+          supabase
+            .from('event_votes')
+            .select('event_id, points_spent')
+            .eq('user_id', profileId),
+        ])
+
+        if (currentRequestId !== requestId.current) return
+        if (profileResult.error) throw profileResult.error
+        if (votesResult.error) throw votesResult.error
+        if (!profileResult.data) throw new Error('This user profile could not be found.')
+
+        const voteRows = votesResult.data ?? []
+        const votedEventSummaries = await fetchEventSummariesByIds(
+          voteRows.map((vote) => vote.event_id)
+        )
+        if (currentRequestId !== requestId.current) return
+        const pointsByEventId = new Map(
+          voteRows.map((vote) => [vote.event_id, vote.points_spent])
+        )
+        const nextVotedEvents = votedEventSummaries.map((event) => {
+          const pointsSpent = pointsByEventId.get(event.id)
+          if (pointsSpent === undefined) {
+            throw new Error(`Could not load points invested for event ${event.id}.`)
+          }
+          return { ...event, points_spent: pointsSpent }
+        })
+
+        setProfile(profileResult.data as PublicProfile)
+        setEvents(profileEvents)
+        setVotedEvents(nextVotedEvents)
+      } catch (caught) {
+        if (currentRequestId !== requestId.current) return
+        console.error('[UserProfileScreen] Could not load profile:', caught)
+        setError(caught instanceof Error ? caught.message : 'Unable to load this profile.')
+        if (showLoading) {
+          setProfile(null)
+          setEvents([])
+          setVotedEvents([])
+        }
+      } finally {
+        if (currentRequestId === requestId.current) setLoading(false)
+      }
+    },
+    [profileId]
+  )
+
+  useEffect(() => {
+    void loadProfile()
+    return () => {
+      requestId.current += 1
+    }
+  }, [loadProfile])
+
+  useEffect(() => {
+    let active = true
+    setAvatarUrl(null)
+    if (!profile?.avatar_path) {
+      return () => {
+        active = false
+      }
+    }
+
+    void supabase.storage
+      .from('avatars')
+      .createSignedUrl(profile.avatar_path, 60 * 60)
+      .then(({ data, error: avatarError }) => {
+        if (!active) return
+        if (avatarError) {
+          console.error('[UserProfileScreen] Could not load profile photo:', avatarError.message)
+          return
+        }
+        setAvatarUrl(data.signedUrl)
+      })
+      .catch((caught: Error) => {
+        if (active) console.error('[UserProfileScreen] Could not load profile photo:', caught.message)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [profile?.avatar_path])
+
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back()
+    } else {
+      router.replace('/(tabs)')
+    }
+  }
+
+  const handleRefresh = async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    await loadProfile(false)
+    setRefreshing(false)
+  }
+
+  const handleOpenEvent = (eventId: string) => {
+    router.push({ pathname: '/event/[id]', params: { id: eventId } })
+  }
+
+  const rank = getPromoterRank(events.length)
+  const feedItems: ProfileFeedItem[] = [
+    { id: 'organized-heading', kind: 'heading', title: 'NIGHTS PLANNED' },
+    ...(events.length > 0
+      ? events.map((event) => ({ id: `organized-${event.id}`, kind: 'organized' as const, event }))
+      : [{ id: 'organized-empty', kind: 'empty' as const, message: 'No events organized yet.' }]),
+    {
+      id: 'voted-heading',
+      kind: 'heading',
+      title: 'IN THE ROTATION',
+      subtitle: `@${profile?.username ?? 'this user'} is down for these parties`,
+    },
+    ...(votedEvents.length > 0
+      ? votedEvents.map((event) => ({ id: `voted-${event.id}`, kind: 'voted' as const, event }))
+      : [{ id: 'voted-empty', kind: 'empty' as const, message: 'No nights backed yet.' }]),
+  ]
+
+  if (loading && !profile) {
+    return (
+      <GraffitiBackground>
+        <StatusBar style="light" />
+        <SafeAreaView style={styles.safeArea} edges={['top']}>
+          <View style={styles.state}>
+            <ActivityIndicator size="large" color={AfterhoursTheme.lime} />
+            <Text style={styles.stateText}>LOADING PROFILE</Text>
+          </View>
+        </SafeAreaView>
+      </GraffitiBackground>
+    )
+  }
+
+  if (!profile) {
+    return (
+      <GraffitiBackground>
+        <StatusBar style="light" />
+        <SafeAreaView style={styles.safeArea} edges={['top']}>
+          <View style={styles.phoneColumn}>
+            <Pressable onPress={handleBack} style={styles.backButton}>
+              <Feather name="arrow-left" size={16} color={AfterhoursTheme.textPrimary} />
+              <Text style={styles.backText}>BACK</Text>
+            </Pressable>
+            <View style={styles.state}>
+              <Text style={styles.stateTitle}>PROFILE UNAVAILABLE</Text>
+              <Text style={styles.stateText}>{error ?? 'This profile could not be found.'}</Text>
+              <Pressable onPress={() => void loadProfile()} style={styles.retryButton}>
+                <Text style={styles.retryText}>TRY AGAIN</Text>
+              </Pressable>
+            </View>
+          </View>
+        </SafeAreaView>
+      </GraffitiBackground>
+    )
+  }
+
+  return (
+    <GraffitiBackground>
+      <StatusBar style="light" />
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <View style={styles.phoneColumn}>
+          <FlatList
+            data={feedItems}
+            keyExtractor={(item) => item.id}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.listContent}
+            alwaysBounceVertical
+            refreshControl={
+              <AfterhoursRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+            }
+            ListHeaderComponent={
+              <View style={styles.header}>
+                <Pressable onPress={handleBack} style={styles.backButton}>
+                  <Feather name="arrow-left" size={16} color={AfterhoursTheme.textPrimary} />
+                  <Text style={styles.backText}>BACK</Text>
+                </Pressable>
+
+                <View style={styles.profileCard}>
+                    <View
+                      accessible
+                      accessibilityLabel={`${profile.points.toLocaleString('en-US')} points`}
+                      style={styles.pointsPill}>
+                      <Feather name="star" size={13} color={AfterhoursTheme.lime} />
+                      <Text style={styles.pointsValue}>
+                        {profile.points.toLocaleString('en-US')}
+                      </Text>
+                      <Text style={styles.pointsLabel}>PTS</Text>
+                    </View>
+                  {avatarUrl ? (
+                    <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+                  ) : (
+                    <View style={styles.avatarPlaceholder}>
+                      <Feather name="user" size={29} color={AfterhoursTheme.lime} />
+                    </View>
+                  )}
+                  <View style={styles.identityRow}>
+                    <Text style={styles.username} numberOfLines={1}>
+                      @{profile.username}
+                    </Text>
+
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${rank.name} organizer rank. Tap to see the event range.`}
+                    accessibilityState={{ expanded: showRankRange }}
+                    onPress={() => setShowRankRange((current) => !current)}
+                    style={styles.rankButton}>
+                    {/* <View style={styles.rankIcon}>
+                      <Feather name="award" size={19} color={AfterhoursTheme.textDark} />
+                    </View> */}
+                    <View style={styles.rankText}>
+                      {/* <Text style={styles.rankLabel}>PROMOTER LEVEL</Text> */}
+                      <Text style={styles.rankName}>{rank.name}</Text>
+                    </View>
+                    {/* <View style={styles.rankToggle}>
+                      <Feather
+                        name={showRankRange ? 'chevron-up' : 'chevron-down'}
+                        size={15}
+                        color={AfterhoursTheme.lime}
+                      />
+                    </View> */}
+                  </Pressable>
+                  {showRankRange ? (
+                    <View style={styles.rankRange}>
+                      <Text style={styles.rankRangeLabel}></Text>
+                      <Text style={styles.rankRangeValue}>{rank.range}</Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                {error ? <Text style={styles.refreshError}>{error}</Text> : null}
+              </View>
+            }
+            renderItem={({ item }) => {
+              if (item.kind === 'heading') {
+                return (
+                  <View style={styles.sectionHeading}>
+                    <Text style={styles.sectionTitle}>{item.title}</Text>
+                    {item.subtitle ? (
+                      <Text style={styles.sectionSubtitle}>{item.subtitle}</Text>
+                    ) : null}
+                  </View>
+                )
+              }
+
+              if (item.kind === 'empty') {
+                return (
+                  <View style={styles.emptyState}>
+                    <Text style={styles.stateText}>{item.message}</Text>
+                  </View>
+                )
+              }
+
+              if (item.kind === 'organized') {
+                return (
+                  <View style={styles.eventRow}>
+                    <EventListCard event={item.event} onPress={handleOpenEvent} />
+                  </View>
+                )
+              }
+
+              return (
+                <View style={styles.votedEventRow}>
+                  <EventListCard event={item.event} onPress={handleOpenEvent} />
+                  <View style={styles.backingBadge}>
+                    <Feather name="zap" size={13} color={AfterhoursTheme.lime} />
+                    <Text style={styles.backingText}>
+                      @{profile.username} backed this night with{' '}
+                      {item.event.points_spent.toLocaleString('en-US')} pts
+                    </Text>
+                  </View>
+                </View>
+              )
+            }}
+          />
+        </View>
+      </SafeAreaView>
+    </GraffitiBackground>
+  )
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1 },
+  phoneColumn: { flex: 1, width: '100%', maxWidth: 460, alignSelf: 'center' },
+  listContent: { flexGrow: 1, paddingBottom: 28 },
+  header: { paddingBottom: 16 },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginHorizontal: 20,
+    paddingVertical: 12,
+  },
+  backText: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  profileCard: {
+    alignItems: 'center',
+    marginHorizontal: 20,
+    marginTop: 6,
+    padding: 22,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: AfterhoursTheme.surface,
+  },
+  avatar: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+  },
+  avatarPlaceholder: {
+    width: 88,
+    height: 88,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 44,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 0, 0.35)',
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+  },
+  identityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'stretch',
+    gap: 10,
+    marginTop: 13,
+  },
+  username: {
+    // flex: 1,
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 22,
+    fontWeight: '900',
+    textAlign: 'right',
+  },
+  pointsPill: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 0, 0.3)',
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+  },
+  pointsLabel: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  pointsValue: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 12,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  rankButton: {
+    // flexDirection: 'row',
+    // alignItems: 'center',
+    gap: 11,
+    // height: '10%',
+    alignSelf: 'center',
+    marginTop: 16,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 0, 0.45)',
+    backgroundColor: '#bce20049'
+  },
+  rankIcon: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  // rankText: { flex: 1, gap: 3 },
+  rankLabel: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  rankName: {
+    color: AfterhoursTheme.lime,
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  rankToggle: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+  },
+  rankRange: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+  },
+  rankRangeLabel: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  rankRangeValue: { color: AfterhoursTheme.lime, fontSize: 13, fontWeight: '800' },
+  refreshError: {
+    color: '#FF8888',
+    fontSize: 12,
+    lineHeight: 17,
+    marginHorizontal: 20,
+    marginTop: 12,
+  },
+  sectionHeading: { paddingHorizontal: 20, marginTop: 22, marginBottom: 12 },
+  sectionTitle: {
+    color: AfterhoursTheme.lime,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.9,
+  },
+  sectionSubtitle: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 12,
+    marginTop: 4,
+  },
+  eventRow: { paddingHorizontal: 20, marginBottom: 14 },
+  votedEventRow: { gap: 8, paddingHorizontal: 20, marginBottom: 15 },
+  backingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    alignSelf: 'flex-start',
+    marginLeft: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 0, 0.25)',
+    backgroundColor: 'rgba(212, 255, 0, 0.07)',
+  },
+  backingText: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '700' },
+  emptyState: {
+    minHeight: 78,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 26,
+    marginHorizontal: 20,
+    marginBottom: 10,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  state: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+  },
+  stateTitle: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 18,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  stateText: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginTop: 10,
+  },
+  retryButton: {
+    marginTop: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  retryText: {
+    color: AfterhoursTheme.textDark,
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+})

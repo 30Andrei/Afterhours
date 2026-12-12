@@ -1,0 +1,678 @@
+import { Feather } from '@expo/vector-icons'
+import { router } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
+import React, { useMemo, useState } from 'react'
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+
+import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
+import { GraffitiBackground } from '@/components/home/GraffitiBackground'
+import { AfterhoursTheme } from '@/constants/Colors'
+import { useAllUpcomingEvents } from '@/hooks/usePopularEvents'
+import { useAuth } from '@/lib/auth-context'
+import { eventMatchesSelectedCities, resolveEventCity } from '@/lib/cities'
+import {
+  BUSINESS_VOTE_THRESHOLD,
+  formatEventDate,
+  type EventSummary,
+} from '@/lib/events'
+
+type ThresholdFilter = 'eligible' | 'all'
+
+export default function BusinessDashboardScreen() {
+  const {
+    session,
+    profile,
+    isBusiness,
+    organizationName,
+    activityCities,
+    isLoading: authLoading,
+    refreshProfile,
+  } = useAuth()
+  const { events, loading, error, reload } = useAllUpcomingEvents(undefined, isBusiness)
+
+  const [selectedCity, setSelectedCity] = useState<string>('ALL')
+  const [thresholdFilter, setThresholdFilter] = useState<ThresholdFilter>('eligible')
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
+
+  const handleRefresh = async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    setRefreshError(null)
+    const results = await Promise.allSettled([reload(false), refreshProfile()])
+    const failedResult = results.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected'
+    )
+    if (failedResult) {
+      const message =
+        failedResult.reason instanceof Error
+          ? failedResult.reason.message
+          : 'An unexpected error occurred.'
+      console.error('[BusinessDashboardScreen] Could not refresh:', failedResult.reason)
+      setRefreshError(`Could not refresh all data: ${message}`)
+    }
+    setRefreshing(false)
+  }
+
+  const activeCityFilterList = useMemo(() => {
+    if (selectedCity !== 'ALL' && activityCities.includes(selectedCity)) {
+      return [selectedCity]
+    }
+    return activityCities
+  }, [activityCities, selectedCity])
+
+  const eventsInBusinessCities = useMemo(() => {
+    if (!isBusiness || activityCities.length === 0) return []
+    return events.filter((event) => eventMatchesSelectedCities(event, activityCities))
+  }, [activityCities, events, isBusiness])
+
+  const cityScopedEvents = useMemo(() => {
+    if (activeCityFilterList.length === 0) return []
+    return eventsInBusinessCities.filter((event) =>
+      eventMatchesSelectedCities(event, activeCityFilterList)
+    )
+  }, [activeCityFilterList, eventsInBusinessCities])
+
+  const eligibleEvents = useMemo(
+    () => cityScopedEvents.filter((event) => event.total_points >= BUSINESS_VOTE_THRESHOLD),
+    [cityScopedEvents]
+  )
+
+  const displayedEvents = useMemo(() => {
+    const source = thresholdFilter === 'eligible' ? eligibleEvents : cityScopedEvents
+    return [...source].sort((a, b) => b.total_points - a.total_points)
+  }, [cityScopedEvents, eligibleEvents, thresholdFilter])
+
+  const totalDemandPoints = useMemo(
+    () => cityScopedEvents.reduce((sum, event) => sum + event.total_points, 0),
+    [cityScopedEvents]
+  )
+
+  const cityBreakdown = useMemo(() => {
+    return activityCities.map((city) => {
+      const cityEvents = eventsInBusinessCities.filter((event) =>
+        eventMatchesSelectedCities(event, [city])
+      )
+      const eligibleCount = cityEvents.filter(
+        (event) => event.total_points >= BUSINESS_VOTE_THRESHOLD
+      ).length
+      const pointsSum = cityEvents.reduce((sum, event) => sum + event.total_points, 0)
+      return {
+        city,
+        totalCount: cityEvents.length,
+        eligibleCount,
+        pointsSum,
+      }
+    })
+  }, [activityCities, eventsInBusinessCities])
+
+  const openEvent = (eventId: string) => {
+    router.push({ pathname: '/event/[id]', params: { id: eventId } })
+  }
+
+  if (authLoading) {
+    return (
+      <GraffitiBackground>
+        <StatusBar style="light" />
+        <SafeAreaView style={styles.safeArea} edges={['top']}>
+          <View style={styles.centerState}>
+            <ActivityIndicator size="large" color={AfterhoursTheme.lime} />
+          </View>
+        </SafeAreaView>
+      </GraffitiBackground>
+    )
+  }
+
+  if (!session || !isBusiness) {
+    return (
+      <GraffitiBackground>
+        <StatusBar style="light" />
+        <SafeAreaView style={styles.safeArea} edges={['top']}>
+          <View style={styles.centerState}>
+            <View style={styles.lockCircle}>
+              <Feather name="briefcase" size={24} color={AfterhoursTheme.textDark} />
+            </View>
+            <Text style={styles.emptyTitle}>BUSINESS DASHBOARD</Text>
+            <Text style={styles.emptySubtitle}>
+              Acest dashboard este dedicat conturilor de business (organizatori & venue-uri) care
+              gestionează evenimentele trecute de pragul de voturi.
+            </Text>
+            <Pressable
+              onPress={() => router.push('/(tabs)/profile')}
+              style={styles.primaryButton}>
+              <Text style={styles.primaryButtonText}>
+                {session ? 'ÎNAPOI LA PROFIL' : 'AUTENTIFICARE BUSINESS'}
+              </Text>
+            </Pressable>
+          </View>
+        </SafeAreaView>
+      </GraffitiBackground>
+    )
+  }
+
+  return (
+    <GraffitiBackground>
+      <StatusBar style="light" />
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <View style={styles.phoneColumn}>
+          <FlatList
+            data={displayedEvents}
+            keyExtractor={(item) => item.id}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.listContent}
+            alwaysBounceVertical
+            refreshControl={
+              <AfterhoursRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+            }
+            ItemSeparatorComponent={() => <View style={styles.separator} />}
+            ListHeaderComponent={
+              <View style={styles.headerSection}>
+                <View style={styles.headerTopRow}>
+                  <View style={styles.titleBlock}>
+                    <View style={styles.eyebrowRow}>
+                      <Feather name="briefcase" size={12} color={AfterhoursTheme.lime} />
+                      <Text style={styles.eyebrow}>
+                        BUSINESS DASHBOARD •{' '}
+                        {(organizationName ?? profile?.username ?? '').toUpperCase()}
+                      </Text>
+                    </View>
+                    <Text style={styles.title}>TOP EVENIMENTE</Text>
+                    <Text style={styles.subtitle}>
+                      Cerere din orașele tale de activitate · Prag organizare:{' '}
+                      {BUSINESS_VOTE_THRESHOLD}+ puncte
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => router.push('/notifications')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open notification center"
+                    style={({ pressed }) => [
+                      styles.notificationButton,
+                      pressed && styles.pressed,
+                    ]}>
+                    <Feather name="bell" size={20} color={AfterhoursTheme.textPrimary} />
+                  </Pressable>
+                </View>
+                {refreshError ? (
+                  <Text style={styles.refreshError}>{refreshError}</Text>
+                ) : null}
+
+                {activityCities.length === 0 ? (
+                  <View style={styles.noCitiesCard}>
+                    <Text style={styles.noCitiesTitle}>NICUN ORAȘ SELECTAT</Text>
+                    <Text style={styles.noCitiesText}>
+                      Selectează orașele în care activezi din profil pentru a vedea topul
+                      evenimentelor din zona ta.
+                    </Text>
+                    <Pressable
+                      onPress={() => router.push('/(tabs)/profile')}
+                      style={styles.primaryButton}>
+                      <Text style={styles.primaryButtonText}>SELECTEAZĂ ORAȘELE</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.cityChipsRow}>
+                      <Pressable
+                        onPress={() => setSelectedCity('ALL')}
+                        style={[
+                          styles.cityChip,
+                          selectedCity === 'ALL' && styles.cityChipActive,
+                        ]}>
+                        <Text
+                          style={[
+                            styles.cityChipText,
+                            selectedCity === 'ALL' && styles.cityChipTextActive,
+                          ]}>
+                          TOATE ({activityCities.length})
+                        </Text>
+                      </Pressable>
+                      {activityCities.map((city) => {
+                        const active = selectedCity === city
+                        return (
+                          <Pressable
+                            key={city}
+                            onPress={() => setSelectedCity(city)}
+                            style={[styles.cityChip, active && styles.cityChipActive]}>
+                            <Feather
+                              name="map-pin"
+                              size={11}
+                              color={active ? AfterhoursTheme.textDark : AfterhoursTheme.lime}
+                            />
+                            <Text
+                              style={[styles.cityChipText, active && styles.cityChipTextActive]}>
+                              {city}
+                            </Text>
+                          </Pressable>
+                        )
+                      })}
+                    </ScrollView>
+
+                    <View style={styles.kpiRow}>
+                      <View style={[styles.kpiCard, styles.kpiCardHighlight]}>
+                        <Text style={styles.kpiLabelHighlight}>PESTE PRAG</Text>
+                        <Text style={styles.kpiValueHighlight}>{eligibleEvents.length}</Text>
+                        <Text style={styles.kpiHintHighlight}>{BUSINESS_VOTE_THRESHOLD}+ pct</Text>
+                      </View>
+                      <View style={styles.kpiCard}>
+                        <Text style={styles.kpiLabel}>TOTAL PUNCTE</Text>
+                        <Text style={styles.kpiValue}>{totalDemandPoints}</Text>
+                        <Text style={styles.kpiHint}>cerere activă</Text>
+                      </View>
+                      <View style={styles.kpiCard}>
+                        <Text style={styles.kpiLabel}>EVENIMENTE</Text>
+                        <Text style={styles.kpiValue}>{cityScopedEvents.length}</Text>
+                        <Text style={styles.kpiHint}>în orașele tale</Text>
+                      </View>
+                    </View>
+
+                    {selectedCity === 'ALL' && cityBreakdown.length > 1 ? (
+                      <View style={styles.breakdownCard}>
+                        <Text style={styles.breakdownTitle}>CERERE PE ORAȘE</Text>
+                        {cityBreakdown.map((item) => (
+                          <View key={item.city} style={styles.breakdownRow}>
+                            <Text style={styles.breakdownCity}>{item.city}</Text>
+                            <Text style={styles.breakdownMeta}>
+                              {item.eligibleCount} peste prag · {item.totalCount} total ·{' '}
+                              {item.pointsSum} pct
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+
+                    <View style={styles.filterTrack}>
+                      <Pressable
+                        onPress={() => setThresholdFilter('eligible')}
+                        style={[
+                          styles.filterButton,
+                          thresholdFilter === 'eligible' && styles.filterButtonActive,
+                        ]}>
+                        <Text
+                          style={[
+                            styles.filterText,
+                            thresholdFilter === 'eligible' && styles.filterTextActive,
+                          ]}>
+                          PESTE PRAG ({eligibleEvents.length})
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setThresholdFilter('all')}
+                        style={[
+                          styles.filterButton,
+                          thresholdFilter === 'all' && styles.filterButtonActive,
+                        ]}>
+                        <Text
+                          style={[
+                            styles.filterText,
+                            thresholdFilter === 'all' && styles.filterTextActive,
+                          ]}>
+                          TOATE DIN ORAȘE ({cityScopedEvents.length})
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </>
+                )}
+
+                {loading ? (
+                  <View style={styles.stateBox}>
+                    <ActivityIndicator color={AfterhoursTheme.lime} />
+                  </View>
+                ) : null}
+
+                {!loading && error ? (
+                  <View style={styles.stateBox}>
+                    <Text style={styles.stateText}>Nu s-au putut încărca evenimentele: {error}</Text>
+                    <Pressable onPress={() => void reload()}>
+                      <Text style={styles.retryText}>REÎNCEARCĂ</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </View>
+            }
+            ListEmptyComponent={
+              !loading && !error && activityCities.length > 0 ? (
+                <View style={styles.stateBox}>
+                  <Text style={styles.stateText}>
+                    {thresholdFilter === 'eligible'
+                      ? `Niciun eveniment din orașele selectate nu a atins încă pragul de ${BUSINESS_VOTE_THRESHOLD} puncte.`
+                      : 'Nu există încă evenimente viitoare în orașele selectate.'}
+                  </Text>
+                  {thresholdFilter === 'eligible' && cityScopedEvents.length > 0 ? (
+                    <Pressable
+                      onPress={() => setThresholdFilter('all')}
+                      style={styles.secondaryAction}>
+                      <Text style={styles.secondaryActionText}>
+                        VEZI TOATE ({cityScopedEvents.length})
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : undefined
+            }
+            renderItem={({ item, index }) => (
+              <BusinessEventRankCard event={item} rank={index + 1} onPress={openEvent} />
+            )}
+          />
+        </View>
+      </SafeAreaView>
+    </GraffitiBackground>
+  )
+}
+
+function BusinessEventRankCard({
+  event,
+  rank,
+  onPress,
+}: {
+  event: EventSummary
+  rank: number
+  onPress: (eventId: string) => void
+}) {
+  const isEligible = event.total_points >= BUSINESS_VOTE_THRESHOLD
+  const progressPercent = Math.min(100, Math.round((event.total_points / BUSINESS_VOTE_THRESHOLD) * 100))
+  const resolvedCity = resolveEventCity(event)
+
+  return (
+    <Pressable
+      onPress={() => onPress(event.id)}
+      style={({ pressed }) => [styles.eventCard, pressed && styles.pressed]}>
+      <View style={styles.eventTopRow}>
+        <View style={[styles.rankBadge, rank <= 3 && styles.rankBadgeTop]}>
+          <Text style={[styles.rankText, rank <= 3 && styles.rankTextTop]}>#{rank}</Text>
+        </View>
+
+        <Image source={{ uri: event.artist_image_url }} style={styles.thumb} resizeMode="cover" />
+
+        <View style={styles.eventMain}>
+          <View style={styles.eventTitleRow}>
+            <Text style={styles.eventArtist} numberOfLines={1}>
+              {event.artist_name}
+            </Text>
+            <View style={[styles.statusPill, isEligible ? styles.statusPillReady : styles.statusPillPending]}>
+              <Text
+                style={[
+                  styles.statusPillText,
+                  isEligible ? styles.statusPillTextReady : styles.statusPillTextPending,
+                ]}>
+                {isEligible ? 'PRAG ATINS' : `${event.total_points}/${BUSINESS_VOTE_THRESHOLD} PCT`}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={styles.eventMeta} numberOfLines={1}>
+            {event.venue_name}
+            {resolvedCity ? ` · ${resolvedCity}` : ''}
+          </Text>
+          <Text style={styles.eventDate} numberOfLines={1}>
+            {formatEventDate(event.event_at)}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.eventFooter}>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
+        </View>
+        <View style={styles.pointsSummaryRow}>
+          <Text style={styles.pointsCount}>{event.total_points} PUNCTE</Text>
+          <View style={styles.openDetailsHint}>
+            <Text style={styles.openDetailsText}>DETALII & ORGANIZARE</Text>
+            <Feather name="arrow-up-right" size={13} color={AfterhoursTheme.lime} />
+          </View>
+        </View>
+      </View>
+    </Pressable>
+  )
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1 },
+  phoneColumn: { flex: 1, width: '100%', maxWidth: 460, alignSelf: 'center' },
+  listContent: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 28 },
+  separator: { height: 12 },
+  headerSection: { paddingTop: 14, marginBottom: 14 },
+  titleBlock: { flex: 1, marginBottom: 14 },
+  eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  eyebrow: {
+    color: AfterhoursTheme.lime,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.4,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  notificationButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  title: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 28,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+    marginTop: 4,
+  },
+  subtitle: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 4,
+  },
+  cityChipsRow: { gap: 8, paddingBottom: 14 },
+  cityChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: AfterhoursTheme.surface,
+  },
+  cityChipActive: {
+    backgroundColor: AfterhoursTheme.lime,
+    borderColor: AfterhoursTheme.lime,
+  },
+  cityChipText: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  cityChipTextActive: {
+    color: AfterhoursTheme.textDark,
+    fontWeight: '900',
+  },
+  kpiRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  kpiCard: {
+    flex: 1,
+    backgroundColor: AfterhoursTheme.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    padding: 12,
+  },
+  kpiCardHighlight: {
+    backgroundColor: AfterhoursTheme.lime,
+    borderColor: AfterhoursTheme.lime,
+  },
+  kpiLabel: { color: AfterhoursTheme.textSecondary, fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  kpiLabelHighlight: { color: 'rgba(10, 10, 10, 0.72)', fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
+  kpiValue: { color: AfterhoursTheme.textPrimary, fontSize: 22, fontWeight: '900', marginTop: 4 },
+  kpiValueHighlight: { color: AfterhoursTheme.textDark, fontSize: 22, fontWeight: '900', marginTop: 4 },
+  kpiHint: { color: AfterhoursTheme.textMuted, fontSize: 10, marginTop: 2 },
+  kpiHintHighlight: { color: 'rgba(10, 10, 10, 0.68)', fontSize: 10, fontWeight: '700', marginTop: 2 },
+  breakdownCard: {
+    backgroundColor: AfterhoursTheme.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    padding: 14,
+    marginBottom: 12,
+    gap: 8,
+  },
+  breakdownTitle: { color: AfterhoursTheme.lime, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  breakdownCity: { color: AfterhoursTheme.textPrimary, fontSize: 13, fontWeight: '700' },
+  breakdownMeta: { color: AfterhoursTheme.textSecondary, fontSize: 11 },
+  filterTrack: {
+    flexDirection: 'row',
+    backgroundColor: AfterhoursTheme.surface,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    padding: 4,
+    gap: 4,
+  },
+  filterButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    borderRadius: 999,
+  },
+  filterButtonActive: { backgroundColor: AfterhoursTheme.lime },
+  filterText: { color: AfterhoursTheme.textSecondary, fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
+  filterTextActive: { color: AfterhoursTheme.textDark, fontWeight: '900' },
+  noCitiesCard: {
+    backgroundColor: AfterhoursTheme.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    padding: 18,
+    gap: 10,
+  },
+  noCitiesTitle: { color: AfterhoursTheme.textPrimary, fontSize: 15, fontWeight: '900' },
+  noCitiesText: { color: AfterhoursTheme.textSecondary, fontSize: 13, lineHeight: 19 },
+  eventCard: {
+    backgroundColor: AfterhoursTheme.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    padding: 13,
+    gap: 12,
+  },
+  pressed: { opacity: 0.85 },
+  eventTopRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  rankBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rankBadgeTop: {
+    backgroundColor: AfterhoursTheme.lime,
+    borderColor: AfterhoursTheme.lime,
+  },
+  rankText: { color: AfterhoursTheme.textSecondary, fontSize: 11, fontWeight: '900' },
+  rankTextTop: { color: AfterhoursTheme.textDark },
+  thumb: {
+    width: 58,
+    height: 70,
+    borderRadius: 10,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+  },
+  eventMain: { flex: 1, minWidth: 0, gap: 4 },
+  eventTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  eventArtist: {
+    flex: 1,
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 16,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  statusPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  statusPillReady: { backgroundColor: AfterhoursTheme.lime },
+  statusPillPending: {
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 255, 0, 0.35)',
+  },
+  statusPillText: { fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
+  statusPillTextReady: { color: AfterhoursTheme.textDark },
+  statusPillTextPending: { color: AfterhoursTheme.lime },
+  eventMeta: { color: AfterhoursTheme.textSecondary, fontSize: 12, fontWeight: '600' },
+  eventDate: { color: AfterhoursTheme.textMuted, fontSize: 11 },
+  eventFooter: { gap: 7 },
+  progressTrack: {
+    height: 5,
+    borderRadius: 999,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+    overflow: 'hidden',
+  },
+  progressFill: { height: '100%', backgroundColor: AfterhoursTheme.lime, borderRadius: 999 },
+  pointsSummaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pointsCount: { color: AfterhoursTheme.lime, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
+  openDetailsHint: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  openDetailsText: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  stateBox: { paddingVertical: 28, alignItems: 'center', gap: 12 },
+  stateText: { color: AfterhoursTheme.textSecondary, fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  refreshError: {
+    color: '#FF8888',
+    fontSize: 12,
+    marginHorizontal: 20,
+    marginBottom: 8,
+  },
+  retryText: { color: AfterhoursTheme.lime, fontSize: 11, fontWeight: '900' },
+  centerState: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 26 },
+  lockCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: AfterhoursTheme.lime,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  emptyTitle: { color: AfterhoursTheme.textPrimary, fontSize: 21, fontWeight: '900' },
+  emptySubtitle: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 13,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginTop: 8,
+    marginBottom: 18,
+  },
+  primaryButton: {
+    backgroundColor: AfterhoursTheme.lime,
+    borderRadius: 11,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  primaryButtonText: { color: AfterhoursTheme.textDark, fontSize: 12, fontWeight: '900', letterSpacing: 0.7 },
+  secondaryAction: {
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.lime,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  secondaryActionText: { color: AfterhoursTheme.lime, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
+})

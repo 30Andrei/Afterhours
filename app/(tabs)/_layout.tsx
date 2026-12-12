@@ -1,0 +1,158 @@
+import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Tabs } from 'expo-router';
+import React from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+
+import { AfterhoursTheme } from '@/constants/Colors';
+import { useAuth } from '@/lib/auth-context';
+
+/**
+ * 5-tab bottom footer for normal users:
+ *   Home | Explore | [+] | My Events | Profile
+ * And focused 4-tab layout for Business accounts:
+ *   Home | Explore | Dashboard | Profile
+ */
+export default function TabLayout() {
+  const { isBusiness } = useAuth();
+
+  return (
+    <Tabs
+      key={isBusiness ? 'tabs-business' : 'tabs-user'}
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: AfterhoursTheme.lime,
+        tabBarInactiveTintColor: AfterhoursTheme.textSecondary,
+        tabBarStyle: styles.tabBar,
+        tabBarLabelStyle: styles.tabLabel,
+        tabBarItemStyle: styles.tabItem,
+      }}>
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: 'Home',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'home' : 'home-outline'}
+              size={21}
+              color={typeof color === 'string' ? color : AfterhoursTheme.lime}
+            />
+          ),
+        }}
+      />
+
+      <Tabs.Screen
+        name="explore"
+        options={{
+          title: 'Explore',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'compass' : 'compass-outline'}
+              size={22}
+              color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
+            />
+          ),
+        }}
+      />
+
+      <Tabs.Screen
+        name="create"
+        options={{
+          title: 'Create',
+          href: isBusiness ? null : undefined,
+          tabBarItemStyle: isBusiness ? styles.hiddenTab : styles.tabItem,
+          tabBarLabel: () => null,
+          tabBarIcon: () => (
+            <View style={styles.createButton}>
+              <Feather name="plus" size={24} color={AfterhoursTheme.textDark} />
+            </View>
+          ),
+        }}
+      />
+
+      <Tabs.Screen
+        name="business"
+        options={{
+          title: 'Dashboard',
+          href: isBusiness ? undefined : null,
+          tabBarItemStyle: isBusiness ? styles.tabItem : styles.hiddenTab,
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'bar-chart' : 'bar-chart-outline'}
+              size={21}
+              color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
+            />
+          ),
+        }}
+      />
+
+      <Tabs.Screen
+        name="my-events"
+        options={{
+          title: 'My Events',
+          href: isBusiness ? null : undefined,
+          tabBarItemStyle: isBusiness ? styles.hiddenTab : styles.tabItem,
+          tabBarIcon: ({ color }) => (
+            <MaterialCommunityIcons
+              name="ticket-confirmation-outline"
+              size={21}
+              color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
+            />
+          ),
+        }}
+      />
+
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: 'Profile',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons
+              name={focused ? 'person' : 'person-outline'}
+              size={21}
+              color={typeof color === 'string' ? color : AfterhoursTheme.textSecondary}
+            />
+          ),
+        }}
+      />
+    </Tabs>
+  );
+}
+
+const styles = StyleSheet.create({
+  tabBar: {
+    backgroundColor: '#0B0B0B',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.08)',
+    height: Platform.OS === 'ios' ? 84 : 68,
+    paddingTop: 6,
+    paddingBottom: Platform.OS === 'ios' ? 24 : 10,
+    paddingHorizontal: 4,
+  },
+  tabItem: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  hiddenTab: {
+    display: 'none',
+  },
+  tabLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  createButton: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: AfterhoursTheme.lime,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 4,
+    shadowColor: AfterhoursTheme.lime,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+});

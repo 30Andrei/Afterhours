@@ -1,0 +1,121 @@
+import { Feather } from '@expo/vector-icons'
+import React from 'react'
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
+
+import { AfterhoursTheme } from '@/constants/Colors'
+import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
+
+export function EventListCard({
+  event,
+  onPress,
+}: {
+  event: EventSummary
+  onPress: (eventId: string) => void
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`View ${event.artist_name} at ${event.venue_name}`}
+      onPress={() => onPress(event.id)}
+      style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
+      <Image source={{ uri: event.artist_image_url }} style={styles.image} resizeMode="cover" />
+      <View style={styles.info}>
+        <View style={styles.titleRow}>
+          <Text style={styles.artist} numberOfLines={1}>
+            {event.artist_name}
+          </Text>
+          {event.scheduled ? (
+            <View style={styles.scheduledBadge}>
+              <Feather name="tag" size={11} color={AfterhoursTheme.textDark} />
+              <Text style={styles.scheduledBadgeText}>SCHEDULED</Text>
+            </View>
+          ) : isHypedEvent(event) ? (
+            <View style={styles.hypedBadge}>
+              <Feather name="zap" size={11} color="#FFFFFF" />
+              <Text style={styles.hypedBadgeText}>HYPED</Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.metaRow}>
+          <Feather name="map-pin" size={13} color={AfterhoursTheme.lime} />
+          <Text style={styles.metaText} numberOfLines={1}>
+            {event.venue_name}
+          </Text>
+        </View>
+        <View style={styles.metaRow}>
+          <Feather name="calendar" size={13} color={AfterhoursTheme.lime} />
+          <Text style={styles.metaText} numberOfLines={1}>
+            {formatEventDate(event.event_at)}
+          </Text>
+        </View>
+        <View style={styles.pointsRow}>
+          <Feather name="star" size={13} color={AfterhoursTheme.lime} />
+          <Text style={styles.points}>{event.total_points} POINTS</Text>
+          <Feather name="arrow-up-right" size={15} color={AfterhoursTheme.textSecondary} />
+        </View>
+      </View>
+    </Pressable>
+  )
+}
+
+const styles = StyleSheet.create({
+  card: {
+    flexDirection: 'row',
+    gap: 14,
+    padding: 12,
+    backgroundColor: AfterhoursTheme.surface,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    borderRadius: 16,
+  },
+  pressed: { opacity: 0.82 },
+  image: { width: 100, height: 128, borderRadius: 11, backgroundColor: AfterhoursTheme.surfaceElevated },
+  info: { flex: 1, justifyContent: 'center', gap: 9 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  artist: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 17,
+    fontWeight: '900',
+    letterSpacing: 0.2,
+    textTransform: 'uppercase',
+    flex: 1,
+  },
+  scheduledBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFD84D',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.82)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  scheduledBadgeText: {
+    color: AfterhoursTheme.textDark,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  hypedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FF4D00',
+    borderWidth: 1,
+    borderColor: '#FF9A72',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  hypedBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  metaText: { flex: 1, color: AfterhoursTheme.textSecondary, fontSize: 12 },
+  pointsRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 },
+  points: { flex: 1, color: AfterhoursTheme.lime, fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
+})
