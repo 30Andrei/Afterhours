@@ -64,6 +64,7 @@ function RootLayoutNav() {
           <Stack.Screen name="notifications" />
           <Stack.Screen name="settings" />
           <Stack.Screen name="follows/[id]" />
+          <Stack.Screen name="admin" />
           <Stack.Screen name="modal" options={{ presentation: 'modal', headerShown: true }} />
         </Stack>
         </FriendsGoingProvider>

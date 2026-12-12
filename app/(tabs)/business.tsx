@@ -37,13 +37,17 @@ export default function BusinessDashboardScreen() {
   const {
     session,
     profile,
-    isBusiness,
+    isBusiness: isBusinessAccount,
+    isBusinessPending,
+    businessApproval,
     organizationName,
     activityCities,
     businessVoteThreshold,
     isLoading: authLoading,
     refreshProfile,
   } = useAuth()
+  // Unapproved business accounts get no dashboard data; they see the waiting state below.
+  const isBusiness = isBusinessAccount && !isBusinessPending
   const { events, loading, error, reload } = useAllUpcomingEvents(undefined, isBusiness)
 
   const [selectedCity, setSelectedCity] = useState<string>('ALL')
@@ -163,6 +167,33 @@ export default function BusinessDashboardScreen() {
         <SafeAreaView style={styles.safeArea} edges={['top']}>
           <View style={styles.centerState}>
             <ActivityIndicator size="large" color={AfterhoursTheme.lime} />
+          </View>
+        </SafeAreaView>
+      </GraffitiBackground>
+    )
+  }
+
+  if (session && isBusinessPending) {
+    const declined = businessApproval === 'rejected'
+    return (
+      <GraffitiBackground>
+        <StatusBar style="light" />
+        <SafeAreaView style={styles.safeArea} edges={['top']}>
+          <View style={styles.centerState}>
+            <View style={[styles.lockCircle, { backgroundColor: declined ? '#FF8888' : '#FFC94D' }]}>
+              <Feather name={declined ? 'x' : 'clock'} size={24} color={AfterhoursTheme.textDark} />
+            </View>
+            <Text style={styles.emptyTitle}>{declined ? 'REQUEST DECLINED' : 'WAITING FOR APPROVAL'}</Text>
+            <Text style={styles.emptySubtitle}>
+              {declined
+                ? 'An admin declined this business account, so the dashboard stays locked.'
+                : 'Your business account was sent to an Afterhours admin. The dashboard unlocks as soon as it is approved.'}
+            </Text>
+            <Pressable
+              onPress={() => void refreshProfile()}
+              style={styles.primaryButton}>
+              <Text style={styles.primaryButtonText}>CHECK AGAIN</Text>
+            </Pressable>
           </View>
         </SafeAreaView>
       </GraffitiBackground>

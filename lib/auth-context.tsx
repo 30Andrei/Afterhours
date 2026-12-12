@@ -25,13 +25,22 @@ export type Profile = {
   account_type?: AccountType
   organization_name?: string | null
   activity_cities?: string[] | null
+  is_admin?: boolean
+  business_status?: 'pending' | 'approved' | 'rejected' | null
 }
+
+/** null = not a business account. */
+export type BusinessApproval = 'pending' | 'approved' | 'rejected' | null
 
 type AuthContextValue = {
   session: Session | null
   profile: Profile | null
   accountType: AccountType
   isBusiness: boolean
+  /** Business account an admin has not approved (yet): show the waiting state, no business tools. */
+  businessApproval: BusinessApproval
+  isBusinessPending: boolean
+  isAdmin: boolean
   organizationName: string | null
   activityCities: string[]
   businessVoteThreshold: number
@@ -181,11 +190,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ? metadata.business_vote_threshold
     : DEFAULT_BUSINESS_VOTE_THRESHOLD
 
+  // Existing business accounts were approved by the migration; a business without a status
+  // (profile not activated yet) is waiting for review too.
+  const businessApproval: BusinessApproval =
+    accountType !== 'business'
+      ? null
+      : profile?.business_status === 'approved' ||
+          (profile?.account_type === 'business' && !profile?.business_status)
+        ? 'approved'
+        : profile?.business_status === 'rejected'
+          ? 'rejected'
+          : 'pending'
+
   const value: AuthContextValue = {
     session,
     profile,
     accountType,
     isBusiness: accountType === 'business',
+    businessApproval,
+    isBusinessPending: accountType === 'business' && businessApproval !== 'approved',
+    isAdmin: profile?.is_admin === true,
     organizationName,
     activityCities,
     businessVoteThreshold,
