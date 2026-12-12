@@ -68,6 +68,11 @@ type EventRsvp = {
 type DemandSummary = {
   total_rsvps: number
   budget_counts: Record<string, number>
+  arrival_time_counts: Record<string, number>
+  vitp_tickets_counts: Record<string, number>
+  people_counts: Record<string, number>
+  answer_counts: Record<string, Record<string, number> | string[]>
+  unforgettable_answers: string[]
   claimed_by_me?: boolean
   claimed_org_name?: string | null
 }
@@ -1013,6 +1018,85 @@ export default function EventDetailsScreen() {
                                 </View>
                               ))}
                             </View>
+
+                            <Text style={styles.demandSectionLabel}>EXPECTED ARRIVAL TIME</Text>
+                            <View style={styles.demandGrid}>
+                              {arrivalTimeOptions.map((option) => (
+                                <View key={option.value} style={styles.demandChip}>
+                                  <Text style={styles.demandChipLabel}>{option.label}</Text>
+                                  <Text style={styles.demandChipValue}>
+                                    {demandSummary.arrival_time_counts?.[option.value] ?? 0}
+                                  </Text>
+                                </View>
+                              ))}
+                            </View>
+
+                            <Text style={styles.demandSectionLabel}>VIP / PREMIUM TICKET INTEREST</Text>
+                            <View style={styles.demandGrid}>
+                              {[
+                                { value: 'true', label: 'Interested' },
+                                { value: 'false', label: 'Not interested' },
+                              ].map((option) => (
+                                <View key={option.value} style={styles.demandChip}>
+                                  <Text style={styles.demandChipLabel}>{option.label}</Text>
+                                  <Text style={styles.demandChipValue}>
+                                    {demandSummary.vitp_tickets_counts?.[option.value] ?? 0}
+                                  </Text>
+                                </View>
+                              ))}
+                            </View>
+
+                            <Text style={styles.demandSectionLabel}>PEOPLE COMING</Text>
+                            <View style={styles.demandGrid}>
+                              {peopleOptions.map((option) => (
+                                <View key={option} style={styles.demandChip}>
+                                  <Text style={styles.demandChipLabel}>{option}</Text>
+                                  <Text style={styles.demandChipValue}>
+                                    {demandSummary.people_counts?.[option] ?? 0}
+                                  </Text>
+                                </View>
+                              ))}
+                            </View>
+
+                            {event.organizer_questions.map((question) => {
+                              const answerData = demandSummary.answer_counts?.[question.id]
+                              return (
+                                <View key={question.id} style={styles.demandQuestion}>
+                                  <Text style={styles.demandSectionLabel}>{question.prompt}</Text>
+                                  {question.type === 'choice' && answerData && !Array.isArray(answerData) ? (
+                                    <View style={styles.demandGrid}>
+                                      {(question.options ?? []).map((option) => (
+                                        <View key={option} style={styles.demandChip}>
+                                          <Text style={styles.demandChipLabel}>{option}</Text>
+                                          <Text style={styles.demandChipValue}>
+                                            {answerData[option] ?? 0}
+                                          </Text>
+                                        </View>
+                                      ))}
+                                    </View>
+                                  ) : Array.isArray(answerData) ? (
+                                    <View style={styles.demandAnswers}>
+                                      {answerData.map((answer, index) => (
+                                        <Text key={`${answer}-${index}`} style={styles.demandAnswer}>
+                                          {answer}
+                                        </Text>
+                                      ))}
+                                    </View>
+                                  ) : null}
+                                </View>
+                              )
+                            })}
+
+                            <Text style={styles.demandSectionLabel}>
+                              WHAT WOULD MAKE THIS EVENT UNFORGETTABLE?
+                            </Text>
+                            <View style={styles.demandAnswers}>
+                              {(demandSummary.unforgettable_answers ?? []).map((answer, index) => (
+                                <Text key={`${answer}-${index}`} style={styles.demandAnswer}>
+                                  {answer}
+                                </Text>
+                              ))}
+                            </View>
                           </View>
                         ) : null}
 
@@ -1810,6 +1894,26 @@ const styles = StyleSheet.create({
   },
   demandChipLabel: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '700' },
   demandChipValue: { color: AfterhoursTheme.lime, fontSize: 12, fontWeight: '900' },
+  demandSectionLabel: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+    marginTop: 8,
+  },
+  demandQuestion: { gap: 7 },
+  demandAnswers: { gap: 7 },
+  demandAnswer: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 12,
+    lineHeight: 18,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: AfterhoursTheme.surface,
+  },
   claimedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
