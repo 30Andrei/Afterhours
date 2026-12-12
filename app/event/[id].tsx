@@ -30,7 +30,6 @@ import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { eventMatchesSelectedCities, resolveEventCity } from '@/lib/cities'
 import {
-  BUSINESS_VOTE_THRESHOLD,
   cancelEventRsvp,
   formatEventDate,
   type EventQuestion,
