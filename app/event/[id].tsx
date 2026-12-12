@@ -27,6 +27,7 @@ import { FriendsGoingBadge } from '@/components/social/FriendsGoing'
 import { AnimatedCounter } from '@/components/AnimatedCounter'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
+import { PointsIcon } from '@/components/PointsIcon'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { eventMatchesSelectedCities, resolveEventCity } from '@/lib/cities'
@@ -848,7 +849,7 @@ export default function EventDetailsScreen() {
                       style={StyleSheet.absoluteFill}
                     />
                     <View style={styles.pointsBadge}>
-                      <Feather name="star" size={13} color={AfterhoursTheme.lime} />
+                      <PointsIcon size={13} />
                       <Text style={styles.pointsBadgeText}>{event.total_points} POINTS</Text>
                     </View>
                   </View>
