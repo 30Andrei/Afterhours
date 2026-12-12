@@ -31,6 +31,12 @@ function formatNotificationDate(value: string) {
   }).format(new Date(value))
 }
 
+const SOCIAL_COPY = {
+  new_follower: { action: ' started following you', badge: 'user-plus' },
+  following_created_event: { action: ' created an event', badge: 'plus' },
+  following_going: { action: ' is going to', badge: 'check' },
+} as const
+
 function NotificationCard({
   notification,
   onPress,
@@ -40,20 +46,26 @@ function NotificationCard({
 }) {
   const eventName = notification.event?.artist_name ?? 'an event'
   const venueName = notification.event?.venue_name
+  const date = formatNotificationDate(notification.created_at)
+  const social =
+    notification.type === 'new_follower' ||
+    notification.type === 'following_created_event' ||
+    notification.type === 'following_going'
+      ? SOCIAL_COPY[notification.type]
+      : null
   const isPoints = notification.type === 'event_points'
-  const isFollower = notification.type === 'new_follower'
-  const title = isFollower
-    ? `${notification.actor ? socialDisplayName(notification.actor) : 'Someone'} started following you`
-    : isPoints
-      ? `${notification.points ?? 0} points added to your event`
-      : `New event near you: ${eventName}`
-  const detail = isFollower
-    ? `Tap to see their profile · ${formatNotificationDate(notification.created_at)}`
-    : isPoints
-      ? eventName
-      : venueName
-        ? `${venueName} · ${formatNotificationDate(notification.created_at)}`
-        : formatNotificationDate(notification.created_at)
+  const actorName = notification.actor ? socialDisplayName(notification.actor) : 'Someone'
+
+  let detail: string
+  if (notification.type === 'new_follower') {
+    detail = `Tap to see their profile · ${date}`
+  } else if (social) {
+    detail = venueName ? `${venueName} · ${date}` : date
+  } else if (isPoints) {
+    detail = eventName
+  } else {
+    detail = venueName ? `${venueName} · ${date}` : date
+  }
 
   return (
     <Pressable
@@ -63,24 +75,45 @@ function NotificationCard({
         notification.read_at === null && styles.unreadCard,
         pressed && styles.pressed,
       ]}>
-      <View style={styles.icon}>
-        {isPoints ? (
-          <Feather name="award" size={18} color={AfterhoursTheme.textDark} />
-        ) : (
-          <Feather name="map-pin" size={18} color={AfterhoursTheme.textDark} />
-        )}
-      </View>
+      {social ? (
+        <View>
+          <SocialAvatar
+            path={notification.actor?.avatar_path ?? null}
+            business={notification.actor?.account_type === 'business'}
+            size={48}
+          />
+          <View style={styles.followBadge}>
+            <Feather name={social.badge} size={10} color={AfterhoursTheme.textDark} />
+          </View>
+        </View>
+      ) : (
+        <View style={styles.icon}>
+          <Feather
+            name={isPoints ? 'award' : 'map-pin'}
+            size={18}
+            color={AfterhoursTheme.textDark}
+          />
+        </View>
+      )}
       <View style={styles.notificationCopy}>
-        {isFollower ? (
+        {social ? (
           <Text style={styles.followTitle}>
-            <Text style={styles.followName}>
-              {notification.actor ? socialDisplayName(notification.actor) : 'Someone'}
-            </Text>
-            {' started following you'}
+            <Text style={styles.followName}>{actorName}</Text>
+            {social.action}
+            {notification.type === 'following_going' ? (
+              <Text style={styles.followEvent}>{` ${eventName}`}</Text>
+            ) : null}
           </Text>
         ) : (
-          <Text style={styles.notificationTitle}>{title}</Text>
+          <Text style={styles.notificationTitle}>
+            {isPoints
+              ? `${notification.points ?? 0} points added to your event`
+              : `New event near you: ${eventName}`}
+          </Text>
         )}
+        {notification.type === 'following_created_event' ? (
+          <Text style={styles.followEventLine}>{eventName}</Text>
+        ) : null}
         <Text style={styles.notificationDetail}>{detail}</Text>
       </View>
       {notification.read_at === null ? <View style={styles.unreadDot} /> : null}
@@ -204,7 +237,7 @@ export default function NotificationsScreen() {
                 <View style={styles.empty}>
                   <Text style={styles.emptyTitle}>NO NOTIFICATIONS YET</Text>
                   <Text style={styles.emptyDetail}>
-                    New events near you, points added to your events and new followers will appear here.
+                    New events near you, points on your events, new followers and what the people you follow are up to will appear here.
                   </Text>
                 </View>
               ) : !error ? (
@@ -294,6 +327,13 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   followName: { color: AfterhoursTheme.lime, fontWeight: '900' },
+  followEvent: { fontWeight: '900' },
+  followEventLine: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 14,
+    fontWeight: '900',
+    marginTop: 2,
+  },
   notificationTitle: {
     color: AfterhoursTheme.textPrimary,
     fontSize: 13,

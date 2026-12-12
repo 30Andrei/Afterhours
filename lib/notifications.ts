@@ -5,7 +5,23 @@ import { supabase } from '@/lib/supabase'
 
 let nextNotificationsChannelId = 0
 
-export type NotificationType = 'event_created' | 'event_points' | 'new_follower'
+export type NotificationType =
+  | 'event_created'
+  | 'event_points'
+  | 'new_follower'
+  | 'following_created_event'
+  | 'following_going'
+
+/** Notifications about someone you follow (or who follows you); the actor is shown. */
+const SOCIAL_TYPES: ReadonlySet<NotificationType> = new Set([
+  'new_follower',
+  'following_created_event',
+  'following_going',
+])
+
+export function isSocialNotification(type: NotificationType) {
+  return SOCIAL_TYPES.has(type)
+}
 
 export type NotificationEvent = {
   id: string
@@ -34,7 +50,7 @@ export type NotificationRecord = {
   created_at: string
   read_at: string | null
   event: NotificationEvent | null
-  /** Who followed you (new_follower only). */
+  /** Who followed you, or the followed person who created / joined the event. */
   actor: NotificationActor | null
 }
 
@@ -59,7 +75,7 @@ export async function fetchNotifications(userId: string): Promise<NotificationRe
   const actorIds = [
     ...new Set(
       rows
-        .filter((row) => row.type === 'new_follower')
+        .filter((row) => isSocialNotification(row.type))
         .map((row) => row.actor_id)
         .filter((id): id is string => id !== null)
     ),
@@ -93,7 +109,7 @@ export async function fetchNotifications(userId: string): Promise<NotificationRe
   return rows.map((row) => ({
     ...row,
     event: row.event_id ? eventsById.get(row.event_id) ?? null : null,
-    actor: row.actor_id && row.type === 'new_follower' ? actorsById.get(row.actor_id) ?? null : null,
+    actor: row.actor_id && isSocialNotification(row.type) ? actorsById.get(row.actor_id) ?? null : null,
   }))
 }
 
@@ -176,7 +192,10 @@ export function useNotifications(userId: string | null, coordinate: MapCoordinat
   const visibleNotifications = useMemo(
     () =>
       notifications.filter((notification) => {
-        if (notification.type === 'event_points' || notification.type === 'new_follower') return true
+        // Activity from people you follow is always relevant, wherever the event is.
+        if (notification.type === 'event_points' || isSocialNotification(notification.type)) {
+          return true
+        }
         if (!coordinate || !notification.event) return false
 
         return (

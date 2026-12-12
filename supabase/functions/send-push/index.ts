@@ -3,7 +3,12 @@ import { createClient } from 'npm:@supabase/supabase-js@2.120.0'
 type NotificationRow = {
   id: string
   recipient_id: string
-  type: 'event_created' | 'event_points' | 'new_follower'
+  type:
+    | 'event_created'
+    | 'event_points'
+    | 'new_follower'
+    | 'following_created_event'
+    | 'following_going'
   event_id: string | null
   actor_id: string | null
   points: number | null
@@ -142,6 +147,13 @@ Deno.serve(async (request) => {
     }
 
     if (
+      notification.type === 'following_created_event' ||
+      notification.type === 'following_going'
+    ) {
+      return await sendFollowingActivityPush(supabaseAdmin, notification)
+    }
+
+    if (
       !notification.event_id ||
       (notification.type !== 'event_created' && notification.type !== 'event_points')
     ) {
@@ -273,6 +285,66 @@ async function sendFollowerPush(supabaseAdmin: AdminClient, notification: Notifi
       body: `${name} started following you`,
       sound: 'default',
       data: { profile_id: notification.actor_id ?? undefined, notification_type: 'new_follower' },
+    }))
+
+  return await deliver(supabaseAdmin, messages)
+}
+
+function socialName(actor: {
+  username: string
+  account_type: string | null
+  organization_name: string | null
+}) {
+  return actor.account_type === 'business' && actor.organization_name?.trim()
+    ? actor.organization_name.trim()
+    : `@${actor.username}`
+}
+
+async function sendFollowingActivityPush(
+  supabaseAdmin: AdminClient,
+  notification: NotificationRow
+) {
+  if (!notification.actor_id || !notification.event_id) return Response.json({ ignored: true })
+
+  const [actorResult, eventResult, tokenResult] = await Promise.all([
+    supabaseAdmin
+      .from('profiles')
+      .select('username, account_type, organization_name')
+      .eq('id', notification.actor_id)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('events')
+      .select('artist_name, venue_name')
+      .eq('id', notification.event_id)
+      .maybeSingle(),
+    supabaseAdmin.from('push_tokens').select('token').eq('user_id', notification.recipient_id),
+  ])
+
+  const failure = actorResult.error ?? eventResult.error ?? tokenResult.error
+  if (failure) {
+    console.error('Could not prepare following activity push:', failure)
+    return Response.json({ error: 'Could not prepare push notification.' }, { status: 500 })
+  }
+  if (!actorResult.data || !eventResult.data) return Response.json({ ignored: true })
+
+  const name = socialName(
+    actorResult.data as { username: string; account_type: string | null; organization_name: string | null }
+  )
+  const event = eventResult.data as { artist_name: string; venue_name: string }
+  const title =
+    notification.type === 'following_created_event'
+      ? `${name} created an event`
+      : `${name} is going out`
+  const body = `${event.artist_name} at ${event.venue_name}`
+
+  const messages = ((tokenResult.data ?? []) as { token: string }[])
+    .filter((row) => /^Expo(nent)?PushToken\[/.test(row.token))
+    .map((row): ExpoPushMessage => ({
+      to: row.token,
+      title,
+      body,
+      sound: 'default',
+      data: { event_id: notification.event_id ?? undefined, notification_type: notification.type },
     }))
 
   return await deliver(supabaseAdmin, messages)
