@@ -144,7 +144,7 @@ export default function BusinessDashboardScreen() {
       haptics.error()
       setSelectedBusinessThreshold(businessVoteThreshold)
       setThresholdError(
-        caught instanceof Error ? caught.message : 'Nu s-a putut salva pragul de voturi.'
+        caught instanceof Error ? caught.message : 'Could not save the vote threshold.'
       )
     } finally {
       thresholdSaveLock.current = false
@@ -180,14 +180,14 @@ export default function BusinessDashboardScreen() {
             </View>
             <Text style={styles.emptyTitle}>BUSINESS DASHBOARD</Text>
             <Text style={styles.emptySubtitle}>
-              Acest dashboard este dedicat conturilor de business (organizatori & venue-uri) care
-              gestionează evenimentele trecute de pragul de voturi.
+              This dashboard is for business accounts (organizers and venues) that manage
+              events that have passed the vote threshold.
             </Text>
             <Pressable
               onPress={() => router.push('/(tabs)/profile')}
               style={styles.primaryButton}>
               <Text style={styles.primaryButtonText}>
-                {session ? 'ÎNAPOI LA PROFIL' : 'AUTENTIFICARE BUSINESS'}
+                {session ? 'BACK TO PROFILE' : 'BUSINESS SIGN IN'}
               </Text>
             </Pressable>
           </View>
@@ -222,10 +222,10 @@ export default function BusinessDashboardScreen() {
                         {(organizationName ?? profile?.username ?? '').toUpperCase()}
                       </Text>
                     </View>
-                    <Text style={styles.title}>TOP EVENIMENTE</Text>
+                    <Text style={styles.title}>TOP EVENTS</Text>
                     <Text style={styles.subtitle}>
-                      Cerere din orașele tale de activitate · Prag organizare:{' '}
-                      {selectedBusinessThreshold}+ puncte
+                      Demand from your activity cities · Organizing threshold:{' '}
+                      {selectedBusinessThreshold}+ points
                     </Text>
                   </View>
                   <Pressable
@@ -245,9 +245,9 @@ export default function BusinessDashboardScreen() {
                 <View style={styles.thresholdCard}>
                   <View style={styles.thresholdHeader}>
                     <View style={styles.thresholdTitleWrap}>
-                      <Text style={styles.thresholdTitle}>PRAG MINIM DE VOTURI</Text>
+                      <Text style={styles.thresholdTitle}>MINIMUM POINTS THRESHOLD</Text>
                       <Text style={styles.thresholdDescription}>
-                        Evenimentele care ating pragul apar la „Peste prag”.
+                        Events that reach the threshold appear under “Above threshold”.
                       </Text>
                     </View>
                     <Text style={styles.thresholdValue}>{selectedBusinessThreshold}</Text>
@@ -260,14 +260,14 @@ export default function BusinessDashboardScreen() {
                   />
                   <View style={styles.thresholdRange}>
                     <Text style={styles.thresholdRangeText}>
-                      {BUSINESS_VOTE_THRESHOLD_MIN} PCT
+                      {BUSINESS_VOTE_THRESHOLD_MIN} PTS
                     </Text>
                     <Text style={styles.thresholdRangeText}>
-                      {BUSINESS_VOTE_THRESHOLD_MAX} PCT
+                      {BUSINESS_VOTE_THRESHOLD_MAX} PTS
                     </Text>
                   </View>
                   {thresholdSaving ? (
-                    <Text style={styles.thresholdStatus}>Se salvează...</Text>
+                    <Text style={styles.thresholdStatus}>Saving...</Text>
                   ) : null}
                   {thresholdError ? (
                     <Text style={styles.thresholdError}>{thresholdError}</Text>
@@ -276,15 +276,15 @@ export default function BusinessDashboardScreen() {
 
                 {activityCities.length === 0 ? (
                   <View style={styles.noCitiesCard}>
-                    <Text style={styles.noCitiesTitle}>NICUN ORAȘ SELECTAT</Text>
+                    <Text style={styles.noCitiesTitle}>NO CITY SELECTED</Text>
                     <Text style={styles.noCitiesText}>
-                      Selectează orașele în care activezi din profil pentru a vedea topul
-                      evenimentelor din zona ta.
+                      Select the cities where you operate from your profile to see the top
+                      events in your area.
                     </Text>
                     <Pressable
                       onPress={() => router.push('/(tabs)/profile')}
                       style={styles.primaryButton}>
-                      <Text style={styles.primaryButtonText}>SELECTEAZĂ ORAȘELE</Text>
+                      <Text style={styles.primaryButtonText}>SELECT CITIES</Text>
                     </Pressable>
                   </View>
                 ) : (
@@ -304,7 +304,7 @@ export default function BusinessDashboardScreen() {
                             styles.cityChipText,
                             selectedCity === 'ALL' && styles.cityChipTextActive,
                           ]}>
-                          TOATE ({activityCities.length})
+                          ALL ({activityCities.length})
                         </Text>
                       </Pressable>
                       {activityCities.map((city) => {
@@ -330,33 +330,33 @@ export default function BusinessDashboardScreen() {
 
                     <View style={styles.kpiRow}>
                       <View style={[styles.kpiCard, styles.kpiCardHighlight]}>
-                        <Text style={styles.kpiLabelHighlight}>PESTE PRAG</Text>
+                        <Text style={styles.kpiLabelHighlight}>ABOVE THRESHOLD</Text>
                         <Text style={styles.kpiValueHighlight}>{eligibleEvents.length}</Text>
                         <Text style={styles.kpiHintHighlight}>
-                          {selectedBusinessThreshold}+ pct
+                          {selectedBusinessThreshold}+ pts
                         </Text>
                       </View>
                       <View style={styles.kpiCard}>
-                        <Text style={styles.kpiLabel}>TOTAL PUNCTE</Text>
+                        <Text style={styles.kpiLabel}>TOTAL POINTS</Text>
                         <Text style={styles.kpiValue}>{totalDemandPoints}</Text>
-                        <Text style={styles.kpiHint}>cerere activă</Text>
+                        <Text style={styles.kpiHint}>active demand</Text>
                       </View>
                       <View style={styles.kpiCard}>
-                        <Text style={styles.kpiLabel}>EVENIMENTE</Text>
+                        <Text style={styles.kpiLabel}>EVENTS</Text>
                         <Text style={styles.kpiValue}>{cityScopedEvents.length}</Text>
-                        <Text style={styles.kpiHint}>în orașele tale</Text>
+                        <Text style={styles.kpiHint}>in your cities</Text>
                       </View>
                     </View>
 
                     {selectedCity === 'ALL' && cityBreakdown.length > 1 ? (
                       <View style={styles.breakdownCard}>
-                        <Text style={styles.breakdownTitle}>CERERE PE ORAȘE</Text>
+                        <Text style={styles.breakdownTitle}>DEMAND BY CITY</Text>
                         {cityBreakdown.map((item) => (
                           <View key={item.city} style={styles.breakdownRow}>
                             <Text style={styles.breakdownCity}>{item.city}</Text>
                             <Text style={styles.breakdownMeta}>
-                              {item.eligibleCount} peste prag · {item.totalCount} total ·{' '}
-                              {item.pointsSum} pct
+                              {item.eligibleCount} above threshold · {item.totalCount} total ·{' '}
+                              {item.pointsSum} pts
                             </Text>
                           </View>
                         ))}
@@ -378,7 +378,7 @@ export default function BusinessDashboardScreen() {
                             styles.filterText,
                             thresholdFilter === 'eligible' && styles.filterTextActive,
                           ]}>
-                          PESTE PRAG ({eligibleEvents.length})
+                          ABOVE THRESHOLD ({eligibleEvents.length})
                         </Text>
                       </Pressable>
                       <Pressable
@@ -395,7 +395,7 @@ export default function BusinessDashboardScreen() {
                             styles.filterText,
                             thresholdFilter === 'all' && styles.filterTextActive,
                           ]}>
-                          TOATE DIN ORAȘE ({cityScopedEvents.length})
+                          ALL IN YOUR CITIES ({cityScopedEvents.length})
                         </Text>
                       </Pressable>
                     </View>
@@ -410,9 +410,9 @@ export default function BusinessDashboardScreen() {
 
                 {!loading && error ? (
                   <View style={styles.stateBox}>
-                    <Text style={styles.stateText}>Nu s-au putut încărca evenimentele: {error}</Text>
+                    <Text style={styles.stateText}>Could not load events: {error}</Text>
                     <Pressable onPress={() => void reload()}>
-                      <Text style={styles.retryText}>REÎNCEARCĂ</Text>
+                      <Text style={styles.retryText}>RETRY</Text>
                     </Pressable>
                   </View>
                 ) : null}
@@ -423,8 +423,8 @@ export default function BusinessDashboardScreen() {
                 <View style={styles.stateBox}>
                   <Text style={styles.stateText}>
                     {thresholdFilter === 'eligible'
-                      ? `Niciun eveniment din orașele selectate nu a atins încă pragul de ${selectedBusinessThreshold} puncte.`
-                      : 'Nu există încă evenimente viitoare în orașele selectate.'}
+                      ? `No event in your selected cities has reached the ${selectedBusinessThreshold}-point threshold yet.`
+                      : 'There are no upcoming events in your selected cities yet.'}
                   </Text>
                   {thresholdFilter === 'eligible' && cityScopedEvents.length > 0 ? (
                     <Pressable
@@ -434,7 +434,7 @@ export default function BusinessDashboardScreen() {
                       }}
                       style={styles.secondaryAction}>
                       <Text style={styles.secondaryActionText}>
-                        VEZI TOATE ({cityScopedEvents.length})
+                        VIEW ALL ({cityScopedEvents.length})
                       </Text>
                     </Pressable>
                   ) : null}
@@ -518,7 +518,7 @@ function BusinessThresholdSlider({
     <View
       {...panResponder.panHandlers}
       accessibilityRole="adjustable"
-      accessibilityLabel="Pragul minim de voturi"
+      accessibilityLabel="Minimum vote threshold"
       accessibilityValue={{
         min: BUSINESS_VOTE_THRESHOLD_MIN,
         max: BUSINESS_VOTE_THRESHOLD_MAX,
@@ -574,7 +574,7 @@ function BusinessEventRankCard({
                   styles.statusPillText,
                   isEligible ? styles.statusPillTextReady : styles.statusPillTextPending,
                 ]}>
-                {isEligible ? 'PRAG ATINS' : `${event.total_points}/${threshold} PCT`}
+                {isEligible ? 'THRESHOLD REACHED' : `${event.total_points}/${threshold} PTS`}
               </Text>
             </View>
           </View>
@@ -594,9 +594,9 @@ function BusinessEventRankCard({
           <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
         </View>
         <View style={styles.pointsSummaryRow}>
-          <Text style={styles.pointsCount}>{event.total_points} PUNCTE</Text>
+          <Text style={styles.pointsCount}>{event.total_points} POINTS</Text>
           <View style={styles.openDetailsHint}>
-            <Text style={styles.openDetailsText}>DETALII & ORGANIZARE</Text>
+            <Text style={styles.openDetailsText}>DETAILS & ORGANIZE</Text>
             <Feather name="arrow-up-right" size={13} color={AfterhoursTheme.lime} />
           </View>
         </View>
