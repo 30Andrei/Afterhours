@@ -256,7 +256,7 @@ export function ExploreFiltersModal({
 
             <View style={styles.divider} />
 
-            <View style={styles.section}>
+            {/* <View style={styles.section}>
               <View style={styles.sectionHeader}>
                 <View style={styles.sectionTitleRow}>
                   <Feather name="tag" size={14} color={AfterhoursTheme.lime} />
@@ -301,7 +301,7 @@ export function ExploreFiltersModal({
               </View>
             </View>
 
-            <View style={styles.divider} />
+            <View style={styles.divider} /> */}
 
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
