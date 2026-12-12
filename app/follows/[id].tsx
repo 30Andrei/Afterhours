@@ -2,7 +2,17 @@ import { Feather } from '@expo/vector-icons'
 import { router, useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Animated,
+  FlatList,
+  Platform,
+  Pressable,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
@@ -23,23 +33,38 @@ import { supabase } from '@/lib/supabase'
 
 type OwnerProfile = Pick<SocialProfile, 'username' | 'account_type' | 'organization_name'>
 
+const TABS: readonly FollowListKind[] = ['followers', 'following']
+
 export default function FollowListScreen() {
   const params = useLocalSearchParams<{ id?: string | string[]; tab?: string | string[] }>()
   const profileId = Array.isArray(params.id) ? params.id[0] : params.id
-  const initialTab = (Array.isArray(params.tab) ? params.tab[0] : params.tab) === 'following' ? 'following' : 'followers'
+  const initialTab: FollowListKind =
+    (Array.isArray(params.tab) ? params.tab[0] : params.tab) === 'following' ? 'following' : 'followers'
   const { session } = useAuth()
   const viewerId = session?.user.id ?? null
 
   const [tab, setTab] = useState<FollowListKind>(initialTab)
   const [owner, setOwner] = useState<OwnerProfile | null>(null)
-  const [people, setPeople] = useState<SocialProfile[]>([])
+  const [lists, setLists] = useState<Record<FollowListKind, SocialProfile[]>>({
+    followers: [],
+    following: [],
+  })
   const [followingIds, setFollowingIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pageWidth, setPageWidth] = useState(0)
+  const [tabsWidth, setTabsWidth] = useState(0)
   const requestId = useRef(0)
+  const pagerRef = useRef<ScrollViewInstance | null>(null)
+  const scrollX = useRef(new Animated.Value(0)).current
+  const positioned = useRef(false)
+  const tabRef = useRef(tab)
+  tabRef.current = tab
 
   const isBusinessOwner = owner?.account_type === 'business'
+  // Businesses don't follow anyone: only their followers list exists
+  const visibleTabs = isBusinessOwner ? TABS.slice(0, 1) : TABS
 
   const load = useCallback(
     async (showLoading = true) => {
@@ -52,19 +77,20 @@ export default function FollowListScreen() {
       if (showLoading) setLoading(true)
       setError(null)
       try {
-        const [ownerResult, list, mine] = await Promise.all([
+        const [ownerResult, followers, following, mine] = await Promise.all([
           supabase
             .from('profiles')
             .select('username, account_type, organization_name')
             .eq('id', profileId)
             .maybeSingle(),
-          fetchFollowList(profileId, tab),
+          fetchFollowList(profileId, 'followers'),
+          fetchFollowList(profileId, 'following'),
           viewerId ? fetchFollowingIds(viewerId) : Promise.resolve(new Set<string>()),
         ])
         if (current !== requestId.current) return
         if (ownerResult.error) throw ownerResult.error
         setOwner((ownerResult.data as OwnerProfile | null) ?? null)
-        setPeople(list)
+        setLists({ followers, following })
         setFollowingIds(mine)
       } catch (caught) {
         if (current !== requestId.current) return
@@ -73,17 +99,26 @@ export default function FollowListScreen() {
         if (current === requestId.current) setLoading(false)
       }
     },
-    [profileId, tab, viewerId]
+    [profileId, viewerId]
   )
 
   useEffect(() => {
     void load()
   }, [load])
 
-  // Businesses don't follow anyone: only their followers list exists
   useEffect(() => {
     if (isBusinessOwner && tab === 'following') setTab('followers')
   }, [isBusinessOwner, tab])
+
+  // Open on the requested tab once the pager has a width
+  useEffect(() => {
+    if (pageWidth === 0 || positioned.current || loading) return
+    positioned.current = true
+    const index = visibleTabs.indexOf(tabRef.current)
+    const x = Math.max(0, index) * pageWidth
+    scrollX.setValue(x)
+    requestAnimationFrame(() => pagerRef.current?.scrollTo({ x, animated: false }))
+  }, [loading, pageWidth, scrollX, visibleTabs])
 
   const handleRefresh = async () => {
     if (refreshing) return
@@ -97,17 +132,80 @@ export default function FollowListScreen() {
     else router.replace('/(tabs)')
   }
 
-  const switchTab = (next: FollowListKind) => {
+  const goToTab = (next: FollowListKind) => {
     if (next === tab) return
     haptics.selection()
-    setPeople([])
     setTab(next)
+    pagerRef.current?.scrollTo({ x: visibleTabs.indexOf(next) * pageWidth, animated: true })
   }
 
-  const emptyMessage =
-    tab === 'followers'
-      ? 'No followers yet.'
-      : 'Not following anyone yet.'
+  const handlePageSettled = (offsetX: number) => {
+    if (pageWidth === 0) return
+    const next = visibleTabs[Math.round(offsetX / pageWidth)]
+    if (next && next !== tabRef.current) {
+      haptics.selection()
+      setTab(next)
+    }
+  }
+
+  const updateFollowing = (profile: string, next: boolean) =>
+    setFollowingIds((current) => {
+      const updated = new Set(current)
+      if (next) updated.add(profile)
+      else updated.delete(profile)
+      return updated
+    })
+
+  const tabWidth = tabsWidth > 0 ? (tabsWidth - 8) / 2 : 0
+  const indicatorX =
+    pageWidth > 0
+      ? scrollX.interpolate({
+          inputRange: [0, pageWidth],
+          outputRange: [0, tabWidth],
+          extrapolate: 'clamp',
+        })
+      : 0
+
+  const renderPage = (kind: FollowListKind) => (
+    <View key={kind} style={{ width: pageWidth }}>
+      <FlatList
+        data={lists[kind]}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.listContent}
+        refreshControl={<AfterhoursRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+        ListHeaderComponent={error ? <Text style={styles.error}>{error}</Text> : undefined}
+        ListEmptyComponent={
+          !error ? (
+            <Text style={[styles.empty, styles.state]}>
+              {kind === 'followers' ? 'No followers yet.' : 'Not following anyone yet.'}
+            </Text>
+          ) : undefined
+        }
+        renderItem={({ item }) => (
+          <Pressable
+            onPress={() => router.push({ pathname: '/profile/[id]', params: { id: item.id } })}
+            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
+            <SocialAvatar path={item.avatar_path} size={46} business={item.account_type === 'business'} />
+            <View style={styles.rowText}>
+              <Text style={styles.name} numberOfLines={1}>
+                {socialDisplayName(item)}
+              </Text>
+              <Text style={styles.meta} numberOfLines={1}>
+                {item.account_type === 'business' ? `Business · @${item.username}` : `@${item.username}`}
+              </Text>
+            </View>
+            <FollowButton
+              compact
+              profileId={item.id}
+              following={followingIds.has(item.id)}
+              onChange={(next) => updateFollowing(item.id, next)}
+              onError={setError}
+            />
+          </Pressable>
+        )}
+      />
+    </View>
+  )
 
   return (
     <GraffitiBackground>
@@ -125,16 +223,22 @@ export default function FollowListScreen() {
           </View>
 
           {!isBusinessOwner ? (
-            <View style={styles.tabs}>
-              {(['followers', 'following'] as const).map((key) => (
+            <View style={styles.tabs} onLayout={(event) => setTabsWidth(event.nativeEvent.layout.width)}>
+              {tabWidth > 0 ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[styles.tabIndicator, { width: tabWidth, transform: [{ translateX: indicatorX }] }]}
+                />
+              ) : null}
+              {TABS.map((key) => (
                 <Pressable
                   key={key}
-                  onPress={() => switchTab(key)}
+                  onPress={() => goToTab(key)}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: tab === key }}
-                  style={[styles.tab, tab === key && styles.tabActive]}>
+                  style={styles.tab}>
                   <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>
-                    {key.toUpperCase()}
+                    {key.toUpperCase()} ({lists[key].length})
                   </Text>
                 </Pressable>
               ))}
@@ -143,55 +247,29 @@ export default function FollowListScreen() {
             <Text style={styles.sectionLabel}>FOLLOWERS</Text>
           )}
 
-          {loading && people.length === 0 ? (
-            <ActivityIndicator color={AfterhoursTheme.lime} style={styles.state} />
-          ) : (
-            <FlatList
-              data={people}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.listContent}
-              refreshControl={
-                <AfterhoursRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
-              }
-              ListHeaderComponent={error ? <Text style={styles.error}>{error}</Text> : undefined}
-              ListEmptyComponent={
-                !error ? <Text style={[styles.empty, styles.state]}>{emptyMessage}</Text> : undefined
-              }
-              renderItem={({ item }) => (
-                <Pressable
-                  onPress={() => router.push({ pathname: '/profile/[id]', params: { id: item.id } })}
-                  style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
-                  <SocialAvatar
-                    path={item.avatar_path}
-                    size={46}
-                    business={item.account_type === 'business'}
-                  />
-                  <View style={styles.rowText}>
-                    <Text style={styles.name} numberOfLines={1}>
-                      {socialDisplayName(item)}
-                    </Text>
-                    <Text style={styles.meta} numberOfLines={1}>
-                      {item.account_type === 'business' ? `Business · @${item.username}` : `@${item.username}`}
-                    </Text>
-                  </View>
-                  <FollowButton
-                    compact
-                    profileId={item.id}
-                    following={followingIds.has(item.id)}
-                    onChange={(next) =>
-                      setFollowingIds((current) => {
-                        const updated = new Set(current)
-                        if (next) updated.add(item.id)
-                        else updated.delete(item.id)
-                        return updated
-                      })
-                    }
-                    onError={setError}
-                  />
-                </Pressable>
-              )}
-            />
-          )}
+          <View style={styles.pager} onLayout={(event) => setPageWidth(event.nativeEvent.layout.width)}>
+            {loading ? (
+              <ActivityIndicator color={AfterhoursTheme.lime} style={styles.state} />
+            ) : pageWidth > 0 ? (
+              <Animated.ScrollView
+                ref={pagerRef}
+                horizontal
+                pagingEnabled
+                bounces={false}
+                showsHorizontalScrollIndicator={false}
+                scrollEventThrottle={16}
+                onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], {
+                  useNativeDriver: true,
+                })}
+                onMomentumScrollEnd={(event) => handlePageSettled(event.nativeEvent.contentOffset.x)}
+                onScrollEndDrag={(event) => {
+                  // Web has no momentum events; settle on drag end there
+                  if (Platform.OS === 'web') handlePageSettled(event.nativeEvent.contentOffset.x)
+                }}>
+                {visibleTabs.map(renderPage)}
+              </Animated.ScrollView>
+            ) : null}
+          </View>
         </View>
       </SafeAreaView>
     </GraffitiBackground>
@@ -230,7 +308,15 @@ const styles = StyleSheet.create({
     backgroundColor: AfterhoursTheme.surface,
   },
   tab: { flex: 1, minHeight: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 999 },
-  tabActive: { backgroundColor: AfterhoursTheme.lime },
+  tabIndicator: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 4,
+    borderRadius: 999,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  pager: { flex: 1 },
   tabText: { color: AfterhoursTheme.textSecondary, fontSize: 11, fontWeight: '900', letterSpacing: 0.8 },
   tabTextActive: { color: AfterhoursTheme.textDark },
   sectionLabel: {
