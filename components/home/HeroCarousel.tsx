@@ -39,9 +39,11 @@ interface HeroCarouselProps {
   loading: boolean;
   error: string | null;
   reload: (showLoading?: boolean) => Promise<void>;
+  /** Event IDs the user has marked "I'm going" on. */
+  goingIds?: ReadonlySet<string>;
 }
 
-interface CarouselContentProps extends Pick<HeroCarouselProps, 'onJoinPress'> {
+interface CarouselContentProps extends Pick<HeroCarouselProps, 'onJoinPress' | 'goingIds'> {
   events: EventSummary[];
 }
 
@@ -76,7 +78,7 @@ function CarouselCell({ index, style, ...props }: CarouselCellProps) {
  *
  * Only rendered once events have loaded, because its animated values are sized from `events`.
  */
-function CarouselContent({ events, onJoinPress }: CarouselContentProps) {
+function CarouselContent({ events, onJoinPress, goingIds }: CarouselContentProps) {
   const { cardWidth, snapInterval, sideInset } = useHeroCarouselLayout();
 
   const count = events.length;
@@ -175,6 +177,8 @@ function CarouselContent({ events, onJoinPress }: CarouselContentProps) {
         <Animated.FlatList
           ref={listRef}
           data={loopSlots}
+          // Re-render cards when the user's RSVPs change
+          extraData={goingIds}
           keyExtractor={(item) => item.slotKey}
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -256,6 +260,7 @@ function CarouselContent({ events, onJoinPress }: CarouselContentProps) {
                   blurOpacity={blurOpacity}
                   dimOpacity={dimOpacity}
                   onJoinPress={onJoinPress}
+                  going={goingIds?.has(item.event.id) ?? false}
                 />
               </Animated.View>
             );
@@ -279,7 +284,14 @@ function CarouselContent({ events, onJoinPress }: CarouselContentProps) {
 }
 
 /** Renders the five most popular upcoming events. */
-export function HeroCarousel({ onJoinPress, events, loading, error, reload }: HeroCarouselProps) {
+export function HeroCarousel({
+  onJoinPress,
+  events,
+  loading,
+  error,
+  reload,
+  goingIds,
+}: HeroCarouselProps) {
   // Skeleton only on the first load; when refetching on focus keep showing the current cards
   if (loading && events.length === 0) {
     return <HeroCarouselSkeleton />;
@@ -309,7 +321,14 @@ export function HeroCarousel({ onJoinPress, events, loading, error, reload }: He
   }
 
   // Remount if the number of events changes, since the dot animations are sized at mount
-  return <CarouselContent key={events.length} events={events} onJoinPress={onJoinPress} />;
+  return (
+    <CarouselContent
+      key={events.length}
+      events={events}
+      onJoinPress={onJoinPress}
+      goingIds={goingIds}
+    />
+  );
 }
 
 const styles = StyleSheet.create({

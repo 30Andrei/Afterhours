@@ -246,6 +246,26 @@ export async function fetchEventsByCreatorId(creatorId: string): Promise<EventSu
   return rows.map(toEventSummary)
 }
 
+/** IDs of the events the user has marked "I'm going" on (has an RSVP for). */
+export async function fetchGoingEventIds(userId: string): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from('event_rsvps')
+    .select('event_id')
+    .eq('user_id', userId)
+
+  if (error) throw error
+  return new Set(((data ?? []) as { event_id: string }[]).map((row) => row.event_id))
+}
+
+/**
+ * Withdraws the signed-in user's "I'm going" for an upcoming event. Their budget and answers
+ * are deleted so business demand data stays accurate; invested points stay on the event.
+ */
+export async function cancelEventRsvp(eventId: string): Promise<void> {
+  const { error } = await supabase.rpc('cancel_event_rsvp', { p_event_id: eventId })
+  if (error) throw error
+}
+
 export function parseMapMessage(value: unknown): MapCoordinate | null {
   if (typeof value !== 'string') return null
 

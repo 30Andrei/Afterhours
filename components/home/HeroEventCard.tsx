@@ -14,6 +14,8 @@ interface HeroEventCardProps {
   blurOpacity: Animated.AnimatedInterpolation<number>;
   dimOpacity: Animated.AnimatedInterpolation<number>;
   onJoinPress: (eventId: EventSummary['id']) => void;
+  /** The signed-in user already marked "I'm going" on this event. */
+  going?: boolean;
 }
 
 /**
@@ -28,7 +30,10 @@ export function HeroEventCard({
   blurOpacity,
   dimOpacity,
   onJoinPress,
+  going = false,
 }: HeroEventCardProps) {
+  // Scheduled events keep GET TICKETS; otherwise show the user's RSVP status
+  const showGoing = going && !event.scheduled;
   const dateLabel = useMemo(() => formatEventDate(event.event_at), [event.event_at]);
   const imageSource = { uri: event.artist_image_url };
   const subtitle = [event.venue_name, dateLabel].filter(Boolean).join(' • ');
@@ -105,13 +110,24 @@ export function HeroEventCard({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              event.scheduled ? 'View scheduled event tickets' : 'View event'
+              event.scheduled
+                ? 'View scheduled event tickets'
+                : showGoing
+                  ? "You're going. View event"
+                  : 'View event'
             }
             onPress={() => onJoinPress(event.id)}
-            style={styles.actionButton}>
-            <Text style={styles.actionButtonText}>
-              {event.scheduled ? 'GET TICKETS' : 'VIEW EVENT'}
-            </Text>
+            style={[styles.actionButton, showGoing && styles.goingButton]}>
+            {showGoing ? (
+              <View style={styles.goingContent}>
+                <Feather name="check" size={13} color={AfterhoursTheme.textPrimary} />
+                <Text style={[styles.actionButtonText, styles.goingButtonText]}>I’M GOING</Text>
+              </View>
+            ) : (
+              <Text style={styles.actionButtonText}>
+                {event.scheduled ? 'GET TICKETS' : 'VIEW EVENT'}
+              </Text>
+            )}
           </Pressable>
         </View>
 
@@ -268,6 +284,20 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  goingButton: {
+    backgroundColor: '#3A3A3D',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    paddingVertical: 10,
+  },
+  goingContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  goingButtonText: {
+    color: AfterhoursTheme.textPrimary,
   },
   actionButtonText: {
     color: AfterhoursTheme.textDark,

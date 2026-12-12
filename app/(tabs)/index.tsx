@@ -12,6 +12,7 @@ import { HomeHeader } from '@/components/home/HomeHeader';
 import { NearbyEventsModal } from '@/components/home/NearbyEventsModal';
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl';
 import { AfterhoursTheme } from '@/constants/Colors';
+import { useGoingEventIds } from '@/hooks/useGoingEventIds';
 import { useAllUpcomingEvents, usePopularEvents } from '@/hooks/usePopularEvents';
 import { useUserLocation } from '@/hooks/useUserLocation';
 import { useAuth } from '@/lib/auth-context';
@@ -139,6 +140,7 @@ export default function HomeScreen() {
   const { points, loading: pointsLoading, reload: reloadPoints } = useMyPoints();
   const { events, loading: eventsLoading, error: eventsError, reload: reloadEvents } =
     usePopularEvents();
+  const { goingIds, reload: reloadGoingIds } = useGoingEventIds();
   const { session, refreshProfile } = useAuth();
   const { unreadCount } = useNotifications(session?.user.id ?? null, coordinate);
   const [refreshing, setRefreshing] = useState(false);
@@ -158,6 +160,7 @@ export default function HomeScreen() {
       reloadEvents(false),
       reloadPoints(),
       refreshProfile(),
+      reloadGoingIds(),
     ]);
     const failedResult = results.find(
       (result): result is PromiseRejectedResult => result.status === 'rejected',
@@ -171,7 +174,7 @@ export default function HomeScreen() {
       setRefreshError(`Could not refresh all data: ${message}`);
     }
     setRefreshing(false);
-  }, [refreshing, reloadEvents, reloadPoints, refreshProfile]);
+  }, [refreshing, reloadEvents, reloadPoints, refreshProfile, reloadGoingIds]);
 
   const handleJoinPress = (eventId: EventSummary['id']) => {
     router.push({
@@ -227,6 +230,7 @@ export default function HomeScreen() {
               loading={eventsLoading}
               error={eventsError}
               reload={reloadEvents}
+              goingIds={goingIds}
             />
 
             <PointsCard points={points} loading={pointsLoading} />
