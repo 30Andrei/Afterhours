@@ -13,6 +13,10 @@ export type NotificationType =
   | 'following_going'
   | 'drop_approved'
   | 'drop_rejected'
+  /** A venue claimed an event you opted in to. */
+  | 'event_happening'
+  /** An event you backed expired unclaimed; `points` is the 25% refund. */
+  | 'event_expired'
 
 /** Notifications about someone you follow (or who follows you); the actor is shown. */
 const SOCIAL_TYPES: ReadonlySet<NotificationType> = new Set([
@@ -199,6 +203,8 @@ export function useNotifications(userId: string | null, coordinate: MapCoordinat
           notification.type === 'event_points' ||
           notification.type === 'drop_approved' ||
           notification.type === 'drop_rejected' ||
+          notification.type === 'event_happening' ||
+          notification.type === 'event_expired' ||
           isSocialNotification(notification.type)
         ) {
           return true

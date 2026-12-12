@@ -11,6 +11,8 @@ type NotificationRow = {
     | 'following_going'
     | 'drop_approved'
     | 'drop_rejected'
+    | 'event_happening'
+    | 'event_expired'
   event_id: string | null
   actor_id: string | null
   points: number | null
@@ -157,6 +159,10 @@ Deno.serve(async (request) => {
 
     if (notification.type === 'drop_approved' || notification.type === 'drop_rejected') {
       return await sendDropDecisionPush(supabaseAdmin, notification)
+    }
+
+    if (notification.type === 'event_happening' || notification.type === 'event_expired') {
+      return await sendEventOutcomePush(supabaseAdmin, notification)
     }
 
     if (
@@ -379,6 +385,62 @@ async function sendDropDecisionPush(supabaseAdmin: AdminClient, notification: No
       body: approved
         ? `You're no longer hosting ${eventName}.`
         : `You're still hosting ${eventName}.`,
+      sound: 'default',
+      data: { event_id: notification.event_id ?? undefined, notification_type: notification.type },
+    }))
+
+  return await deliver(supabaseAdmin, messages)
+}
+
+/** "It's happening" (a venue claimed it) and "expired, 25% back" for the people who backed it. */
+async function sendEventOutcomePush(supabaseAdmin: AdminClient, notification: NotificationRow) {
+  if (!notification.event_id) return Response.json({ ignored: true })
+
+  const [eventResult, hostResult, tokenResult] = await Promise.all([
+    supabaseAdmin
+      .from('events')
+      .select('artist_name, venue_name')
+      .eq('id', notification.event_id)
+      .maybeSingle(),
+    notification.type === 'event_happening' && notification.actor_id
+      ? supabaseAdmin
+          .from('profiles')
+          .select('username, account_type, organization_name')
+          .eq('id', notification.actor_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+    supabaseAdmin.from('push_tokens').select('token').eq('user_id', notification.recipient_id),
+  ])
+
+  const failure = eventResult.error ?? hostResult.error ?? tokenResult.error
+  if (failure) {
+    console.error('Could not prepare event outcome push:', failure)
+    return Response.json({ error: 'Could not prepare push notification.' }, { status: 500 })
+  }
+  if (!eventResult.data) return Response.json({ ignored: true })
+
+  const event = eventResult.data as { artist_name: string; venue_name: string }
+  const host = hostResult.data as
+    | { username: string; account_type: string | null; organization_name: string | null }
+    | null
+
+  const title =
+    notification.type === 'event_happening'
+      ? `It's happening: ${event.artist_name}`
+      : `${event.artist_name} didn't get a venue`
+  const body =
+    notification.type === 'event_happening'
+      ? host
+        ? `${socialName(host)} is hosting it. Watch for the date and tickets.`
+        : 'A venue is hosting it. Watch for the date and tickets.'
+      : `${notification.points ?? 0} points (25% of what you invested) are back in your balance.`
+
+  const messages = ((tokenResult.data ?? []) as { token: string }[])
+    .filter((row) => /^Expo(nent)?PushToken\[/.test(row.token))
+    .map((row): ExpoPushMessage => ({
+      to: row.token,
+      title,
+      body,
       sound: 'default',
       data: { event_id: notification.event_id ?? undefined, notification_type: notification.type },
     }))

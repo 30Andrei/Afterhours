@@ -23,6 +23,8 @@ export type EventRecord = {
   genre_id: number
   genre: string
   scheduled: boolean
+  /** Set by the server when no venue claimed the event in its claim window. */
+  expired_at?: string | null
 }
 
 export type EventSummary = EventRecord & {
@@ -42,6 +44,11 @@ export const BUSINESS_VOTE_THRESHOLD_MAX = 500
 export const BUSINESS_VOTE_THRESHOLD_STEP = 10
 export const DEFAULT_BUSINESS_VOTE_THRESHOLD = 50
 export const HYPED_POINTS_THRESHOLD = 100
+/** A proposed event has this many days (or until its date, if sooner) to be claimed by a venue. */
+export const CLAIM_WINDOW_DAYS = 30
+/** Share of the invested points returned when an event expires unclaimed. */
+export const EXPIRED_REFUND_RATE = 0.25
+const DAY_MS = 24 * 60 * 60 * 1000
 
 const EVENT_PAGE_SIZE = 500
 const EARTH_RADIUS_KM = 6371.0088
@@ -153,7 +160,7 @@ export async function fetchUpcomingEvents(
       .limit(limit)
 
     if (error) throw error
-    rows = (data ?? []) as EventRecord[]
+    rows = ((data ?? []) as EventRecord[]).filter((event) => !isExpiredEvent(event))
   } else {
     const bounds = location ? getBoundingBox(location, EVENT_SEARCH_RADIUS_KM) : null
     const allRows: EventRecord[] = []
@@ -206,6 +213,7 @@ export async function fetchUpcomingEvents(
             }) <= EVENT_SEARCH_RADIUS_KM
         )
       : allRows
+    rows = rows.filter((event) => !isExpiredEvent(event))
     rows.sort(compareEventPopularity)
     if (limit !== undefined) rows = rows.slice(0, limit)
   }
@@ -338,4 +346,27 @@ export function formatEventDate(value: string) {
 
 export function isHypedEvent(event: Pick<EventRecord, 'scheduled' | 'total_points'>) {
   return !event.scheduled && event.total_points >= HYPED_POINTS_THRESHOLD
+}
+
+/** Expired = the claim window closed with no venue; the server already refunded 25%. */
+export function isExpiredEvent(event: Pick<EventRecord, 'expired_at'>) {
+  return !!event.expired_at
+}
+
+/**
+ * When the claim window closes: CLAIM_WINDOW_DAYS after the event was proposed, or the event
+ * date if that comes first. Mirrors private.expire_unclaimed_events() on the server.
+ */
+export function getClaimDeadline(event: Pick<EventRecord, 'created_at' | 'event_at'>) {
+  const windowEnd = Date.parse(event.created_at) + CLAIM_WINDOW_DAYS * DAY_MS
+  return new Date(Math.min(windowEnd, Date.parse(event.event_at)))
+}
+
+/** Whole days left to claim (0 on the last day). */
+export function getClaimDaysLeft(event: Pick<EventRecord, 'created_at' | 'event_at'>) {
+  return Math.max(0, Math.floor((getClaimDeadline(event).getTime() - Date.now()) / DAY_MS))
+}
+
+export function getExpiredRefund(pointsInvested: number) {
+  return Math.floor(pointsInvested * EXPIRED_REFUND_RATE)
 }

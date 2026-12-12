@@ -56,6 +56,8 @@ function NotificationCard({
   const isPoints = notification.type === 'event_points'
   const isDropApproved = notification.type === 'drop_approved'
   const isDropRejected = notification.type === 'drop_rejected'
+  const isHappening = notification.type === 'event_happening'
+  const isExpired = notification.type === 'event_expired'
   const actorName = notification.actor ? socialDisplayName(notification.actor) : 'Someone'
 
   let detail: string
@@ -67,6 +69,10 @@ function NotificationCard({
     detail = `An admin approved your request · ${date}`
   } else if (isDropRejected) {
     detail = `An admin declined your request · ${date}`
+  } else if (isHappening) {
+    detail = `A venue is hosting it · ${date}`
+  } else if (isExpired) {
+    detail = `No venue claimed it in 30 days · ${date}`
   } else if (isPoints) {
     detail = eventName
   } else {
@@ -98,10 +104,21 @@ function NotificationCard({
             styles.icon,
             isDropApproved && styles.iconDropApproved,
             isDropRejected && styles.iconDropRejected,
+            isExpired && styles.iconExpired,
           ]}>
           <Feather
             name={
-              isDropApproved ? 'log-out' : isDropRejected ? 'shield' : isPoints ? 'award' : 'map-pin'
+              isDropApproved
+                ? 'log-out'
+                : isDropRejected
+                  ? 'shield'
+                  : isHappening
+                    ? 'zap'
+                    : isExpired
+                      ? 'rotate-ccw'
+                      : isPoints
+                        ? 'award'
+                        : 'map-pin'
             }
             size={18}
             color={AfterhoursTheme.textDark}
@@ -123,9 +140,13 @@ function NotificationCard({
               ? `Drop approved: you’re no longer hosting ${eventName}`
               : isDropRejected
                 ? `Drop declined: you’re still hosting ${eventName}`
-                : isPoints
-                  ? `${notification.points ?? 0} points added to your event`
-                  : `New event near you: ${eventName}`}
+                : isHappening
+                  ? `It’s happening: ${eventName}`
+                  : isExpired
+                    ? `${notification.points ?? 0} points back from ${eventName}`
+                    : isPoints
+                      ? `${notification.points ?? 0} points added to your event`
+                      : `New event near you: ${eventName}`}
           </Text>
         )}
         {notification.type === 'following_created_event' ? (
@@ -325,6 +346,7 @@ const styles = StyleSheet.create({
   },
   iconDropApproved: { backgroundColor: '#FFC94D' },
   iconDropRejected: { backgroundColor: '#FF8888' },
+  iconExpired: { backgroundColor: AfterhoursTheme.textSecondary },
   notificationCopy: { flex: 1 },
   followBadge: {
     position: 'absolute',

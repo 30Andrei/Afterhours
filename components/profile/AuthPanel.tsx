@@ -143,7 +143,6 @@ export function AuthPanel() {
 
       setBusy(true)
       try {
-        console.warn(accountType)
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,

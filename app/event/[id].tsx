@@ -49,8 +49,13 @@ import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { eventMatchesSelectedCities, resolveEventCity } from '@/lib/cities'
 import {
+  CLAIM_WINDOW_DAYS,
   cancelEventRsvp,
+  EXPIRED_REFUND_RATE,
   formatEventDate,
+  getClaimDaysLeft,
+  getExpiredRefund,
+  isExpiredEvent,
   type EventQuestion,
   type EventRecord,
 } from '@/lib/events'
@@ -125,6 +130,8 @@ export default function EventDetailsScreen() {
     refreshProfile,
   } = useAuth()
   const [hosting, setHosting] = useState<EventHosting | null>(null)
+  // The claim-window card waits for this so it never flashes on events a venue already claimed.
+  const [hostingLoaded, setHostingLoaded] = useState(false)
   const [claimSheet, setClaimSheet] = useState<'claim' | 'edit' | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
   const [reported, setReported] = useState(false)
@@ -359,6 +366,8 @@ export default function EventDetailsScreen() {
       setHosting(await fetchEventHosting(eventId))
     } catch (caught) {
       console.error('[EventDetails] Could not load hosting details:', caught)
+    } finally {
+      setHostingLoaded(true)
     }
   }, [eventId])
 
@@ -755,7 +764,12 @@ export default function EventDetailsScreen() {
     }
   }
 
-  const eventOpen = event ? Date.parse(event.event_at) > Date.now() : false
+  const eventExpired = event ? isExpiredEvent(event) : false
+  const eventOpen = event ? Date.parse(event.event_at) > Date.now() && !eventExpired : false
+  const showClaimWindow =
+    !!event && !event.scheduled && hostingLoaded && !hosting && eventOpen
+  const claimDaysLeft = event ? getClaimDaysLeft(event) : 0
+  const refundPercent = Math.round(EXPIRED_REFUND_RATE * 100)
   const showHypeBar = Boolean(
     event && !event.scheduled && eventOpen && session && !isBusiness && rsvp && !showRsvpForm
   )
@@ -1176,6 +1190,40 @@ export default function EventDetailsScreen() {
                       </View>
                     ) : null}
 
+                    {showClaimWindow ? (
+                      <View style={styles.claimWindowCard}>
+                        <View style={styles.claimWindowHeader}>
+                          <Feather name="clock" size={14} color="#FFC94D" />
+                          <Text style={styles.claimWindowTitle}>
+                            {claimDaysLeft === 0
+                              ? 'LAST DAY FOR A VENUE TO CLAIM IT'
+                              : `${claimDaysLeft} ${claimDaysLeft === 1 ? 'DAY' : 'DAYS'} LEFT FOR A VENUE TO CLAIM IT`}
+                          </Text>
+                        </View>
+                        <Text style={styles.actionHint}>
+                          {isBusiness
+                            ? `Proposed nights stay open to venues for ${CLAIM_WINDOW_DAYS} days, or until their date if that’s sooner. After that the event closes and backers get ${refundPercent}% of their points back.`
+                            : `Venues have ${CLAIM_WINDOW_DAYS} days from when this night was proposed to claim it, or until its date if that’s sooner. When one does, everyone who’s going gets notified: it’s happening.`}
+                        </Text>
+                        {!isBusiness ? (
+                          <View style={styles.claimWindowRules}>
+                            <View style={styles.claimWindowRule}>
+                              <Feather name="rotate-ccw" size={13} color={AfterhoursTheme.lime} />
+                              <Text style={styles.claimWindowRuleText}>
+                                No venue in time? The event closes and you get {refundPercent}% of the points you invested back.
+                              </Text>
+                            </View>
+                            <View style={styles.claimWindowRule}>
+                              <Feather name="shield" size={13} color={AfterhoursTheme.lime} />
+                              <Text style={styles.claimWindowRuleText}>
+                                Removed by an admin? You get all of your points back.
+                              </Text>
+                            </View>
+                          </View>
+                        ) : null}
+                      </View>
+                    ) : null}
+
                     {event.scheduled && !isBusiness ? (
                       <View style={styles.actionCard}>
                         <View style={styles.scheduledHeader}>
@@ -1193,6 +1241,18 @@ export default function EventDetailsScreen() {
                           style={styles.primaryButton}>
                           <Text style={styles.primaryButtonText}>GET TICKETS</Text>
                         </Pressable>
+                      </View>
+                    ) : eventExpired ? (
+                      <View style={styles.actionCard}>
+                        <View style={styles.claimWindowHeader}>
+                          <Feather name="rotate-ccw" size={14} color={AfterhoursTheme.textSecondary} />
+                          <Text style={styles.actionTitle}>EXPIRED · NO VENUE CLAIMED IT</Text>
+                        </View>
+                        <Text style={styles.actionHint}>
+                          {!isBusiness && pointsSpent > 0
+                            ? `You invested ${pointsSpent.toLocaleString('en-US')} points. ${getExpiredRefund(pointsSpent).toLocaleString('en-US')} of them (${refundPercent}%) are back in your balance.`
+                            : `No venue picked this night up within ${CLAIM_WINDOW_DAYS} days, so it’s closed. Everyone who backed it got ${refundPercent}% of their points back.`}
+                        </Text>
                       </View>
                     ) : Date.parse(event.event_at) <= Date.now() ? (
                       <View style={styles.actionCard}>
@@ -2280,6 +2340,26 @@ const styles = StyleSheet.create({
   hypeBarButtonText: { color: AfterhoursTheme.textDark, fontSize: 14, fontWeight: '900', letterSpacing: 0.9 },
   actionTitle: { color: AfterhoursTheme.textPrimary, fontSize: 12, fontWeight: '900', letterSpacing: 0.8 },
   actionHint: { color: AfterhoursTheme.textSecondary, fontSize: 12, lineHeight: 17 },
+  claimWindowCard: {
+    backgroundColor: AfterhoursTheme.surface,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 201, 77, 0.35)',
+    borderRadius: 20,
+    padding: 18,
+    marginTop: 14,
+    gap: 10,
+  },
+  claimWindowHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  claimWindowTitle: { flex: 1, color: '#FFC94D', fontSize: 11, fontWeight: '900', letterSpacing: 0.8 },
+  claimWindowRules: { gap: 8, marginTop: 2 },
+  claimWindowRule: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  claimWindowRuleText: {
+    flex: 1,
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 17,
+  },
   scheduledHeader: {
     flexDirection: 'row',
     marginBottom: 10,
