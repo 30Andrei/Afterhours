@@ -33,7 +33,9 @@ export async function fetchProfileEvents(userId: string): Promise<{
     voteRows.map((vote) => vote.event_id)
   )
   const pointsByEventId = new Map(voteRows.map((vote) => [vote.event_id, vote.points_spent]))
-  const votedEvents = votedEventSummaries.map((event) => {
+  // Your own events already show under "Nights planned": keep them out of "In the rotation".
+  // Their points still count toward totalPointsSpent (rank).
+  const votedEvents = votedEventSummaries.filter((event) => event.creator_id !== userId).map((event) => {
     const pointsSpent = pointsByEventId.get(event.id)
     if (pointsSpent === undefined) {
       throw new Error(`Could not load points invested for event ${event.id}.`)
