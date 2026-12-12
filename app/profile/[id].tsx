@@ -25,6 +25,8 @@ import { fetchProfileEvents, type ProfileVotedEvent } from '@/lib/profile-events
 import { supabase } from '@/lib/supabase'
 import { LogoHeader } from '@/components/LogoHeader'
 import { ProfileRankCard } from '@/components/profile/ProfileRankCard'
+import { AdminPointsSheet } from '@/components/admin/AdminPointsSheet'
+import { haptics } from '@/lib/haptics'
 
 type PublicProfile = {
   username: string
@@ -55,8 +57,9 @@ function getPromoterRank(eventCount: number) {
 export default function UserProfileScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>()
   const profileId = Array.isArray(id) ? id[0] : id
-  const { session } = useAuth()
+  const { session, isAdmin } = useAuth()
   const viewerId = session?.user.id ?? null
+  const [pointsSheetOpen, setPointsSheetOpen] = useState(false)
   const [profile, setProfile] = useState<PublicProfile | null>(null)
   const [followStats, setFollowStats] = useState<FollowStatsData | null>(null)
   const [followError, setFollowError] = useState<string | null>(null)
@@ -308,6 +311,29 @@ export default function UserProfileScreen() {
                     </View>
                   ) : null}
 
+                  {isAdmin && profileId ? (
+                    <View style={styles.adminPanel}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.adminEyebrow}>ADMIN · POINTS BALANCE</Text>
+                        <Text style={styles.adminPoints}>
+                          {(profile.points ?? 0).toLocaleString('en-US')}
+                          <Text style={styles.adminPointsUnit}> PTS</Text>
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={() => {
+                          haptics.light()
+                          setPointsSheetOpen(true)
+                        }}
+                        style={({ pressed }) => [styles.adminButton, pressed && { opacity: 0.8 }]}
+                        accessibilityRole="button"
+                        accessibilityLabel="Give or remove points">
+                        <Feather name="sliders" size={14} color={AfterhoursTheme.textDark} />
+                        <Text style={styles.adminButtonText}>MANAGE</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+
                   <View style={styles.socialBlock}>
                     <FollowStats
                       profileId={profileId ?? ''}
@@ -384,6 +410,22 @@ export default function UserProfileScreen() {
             }}
           />
         </View>
+        {isAdmin && profileId && profile ? (
+          <AdminPointsSheet
+            visible={pointsSheetOpen}
+            profileId={profileId}
+            displayName={
+              profile.account_type === 'business' && profile.organization_name
+                ? profile.organization_name
+                : `@${profile.username}`
+            }
+            currentPoints={profile.points ?? 0}
+            onClose={() => setPointsSheetOpen(false)}
+            onUpdated={(next) =>
+              setProfile((current) => (current ? { ...current, points: next } : current))
+            }
+          />
+        ) : null}
       </SafeAreaView>
     </GraffitiBackground>
   )
@@ -391,6 +433,31 @@ export default function UserProfileScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
+  adminPanel: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(212,255,0,0.35)',
+    backgroundColor: 'rgba(212,255,0,0.06)',
+  },
+  adminEyebrow: { color: AfterhoursTheme.lime, fontSize: 10, fontWeight: '900', letterSpacing: 0.9 },
+  adminPoints: { color: AfterhoursTheme.textPrimary, fontSize: 24, fontWeight: '900', marginTop: 2 },
+  adminPointsUnit: { color: AfterhoursTheme.textSecondary, fontSize: 12, fontWeight: '900' },
+  adminButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    height: 38,
+    borderRadius: 999,
+    backgroundColor: AfterhoursTheme.lime,
+  },
+  adminButtonText: { color: AfterhoursTheme.textDark, fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
   socialBlock: { alignSelf: 'stretch', alignItems: 'center', gap: 12, marginTop: 16 },
   followError: { color: '#FF8888', fontSize: 12, textAlign: 'center' },
   phoneColumn: { flex: 1, width: '100%', maxWidth: 460, alignSelf: 'center' },

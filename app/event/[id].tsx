@@ -26,6 +26,13 @@ import { HypeSheet } from '@/components/events/HypeSheet'
 import { FriendsGoingBadge } from '@/components/social/FriendsGoing'
 import { AnimatedCounter } from '@/components/AnimatedCounter'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { ReportSheet } from '@/components/events/ReportSheet'
+import {
+  adminDeleteEvent,
+  adminErrorMessage,
+  hasReportedEvent,
+  reportEvent,
+} from '@/lib/admin'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
@@ -68,6 +75,11 @@ type EventRsvp = {
 type DemandSummary = {
   total_rsvps: number
   budget_counts: Record<string, number>
+  arrival_time_counts: Record<string, number>
+  vitp_tickets_counts: Record<string, number>
+  people_counts: Record<string, number>
+  answer_counts: Record<string, Record<string, number> | string[]>
+  unforgettable_answers: string[]
   claimed_by_me?: boolean
   claimed_org_name?: string | null
 }
@@ -89,10 +101,17 @@ export default function EventDetailsScreen() {
     session,
     profile,
     isBusiness,
+    isBusinessPending,
+    isAdmin,
     activityCities,
     businessVoteThreshold,
     refreshProfile,
   } = useAuth()
+  const [reportOpen, setReportOpen] = useState(false)
+  const [reported, setReported] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [event, setEvent] = useState<EventRecord | null>(null)
   const [creator, setCreator] = useState<EventCreator | null>(null)
   const [creatorLoading, setCreatorLoading] = useState(false)
@@ -266,6 +285,8 @@ export default function EventDetailsScreen() {
       setRsvp(null)
       setPointsSpent(0)
       setDemandSummary(null)
+      // Not approved yet: the server refuses business data, so don't ask for it.
+      if (isBusinessPending) return
       const { data: demandData, error: demandError } = await supabase.rpc(
         'get_event_demand_summary',
         { p_event_id: eventId }
@@ -307,7 +328,57 @@ export default function EventDetailsScreen() {
     setVitpTickets((rsvpResult.data as EventRsvp | null)?.vitp_tickets ?? null)
     setUnforgettable((rsvpResult.data as EventRsvp | null)?.unforgettable ?? '')
     setPointsSpent((voteResult.data as { points_spent: number } | null)?.points_spent ?? 0)
-  }, [eventId, isBusiness, session?.user.id])
+  }, [eventId, isBusiness, isBusinessPending, session?.user.id])
+
+  const viewerId = session?.user.id ?? null
+  const canReport = !!viewerId && !!event && event.creator_id !== viewerId && !isAdmin
+
+  useEffect(() => {
+    if (!viewerId || !eventId || isAdmin) {
+      setReported(false)
+      return
+    }
+    let active = true
+    hasReportedEvent(eventId, viewerId)
+      .then((value) => {
+        if (active) setReported(value)
+      })
+      // Reports table missing or offline: the button simply stays available.
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [eventId, isAdmin, viewerId])
+
+  const submitReport = async (reason: Parameters<typeof reportEvent>[2], details: string) => {
+    if (!viewerId || !eventId) throw new Error('Sign in to report events.')
+    try {
+      await reportEvent(eventId, viewerId, reason, details)
+    } catch (caught) {
+      throw new Error(adminErrorMessage(caught, 'Could not send the report.'))
+    }
+    setReported(true)
+  }
+
+  const confirmAdminDelete = async () => {
+    if (!eventId || deleteBusy) return
+    setDeleteBusy(true)
+    setDeleteError(null)
+    try {
+      const refunded = await adminDeleteEvent(eventId)
+      haptics.success()
+      setDeleteOpen(false)
+      router.replace({
+        pathname: '/admin',
+        params: { notice: refunded > 0 ? `Event deleted. ${refunded} points refunded.` : 'Event deleted.' },
+      } as never)
+    } catch (caught) {
+      haptics.error()
+      setDeleteError(adminErrorMessage(caught, 'Could not delete the event.'))
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
 
   useEffect(() => {
     void loadEvent()
@@ -817,6 +888,36 @@ export default function EventDetailsScreen() {
                   <Feather name="arrow-left" size={16} color={AfterhoursTheme.textPrimary} />
                   <Text style={styles.backText}>BACK</Text>
                 </Pressable>
+                {event && isAdmin ? (
+                  <Pressable
+                    onPress={() => {
+                      haptics.warning()
+                      setDeleteError(null)
+                      setDeleteOpen(true)
+                    }}
+                    style={({ pressed }) => [styles.topAction, styles.topActionDanger, pressed && styles.topActionPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete this event (admin)">
+                    <Feather name="trash-2" size={14} color="#FF8888" />
+                    <Text style={styles.topActionDangerText}>DELETE</Text>
+                  </Pressable>
+                ) : canReport ? (
+                  <Pressable
+                    onPress={() => {
+                      if (reported) return
+                      haptics.light()
+                      setReportOpen(true)
+                    }}
+                    disabled={reported}
+                    style={({ pressed }) => [styles.topAction, pressed && styles.topActionPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={reported ? 'You reported this event' : 'Report this event'}>
+                    <Feather name="flag" size={13} color={reported ? AfterhoursTheme.textMuted : AfterhoursTheme.textSecondary} />
+                    <Text style={[styles.topActionText, reported && { color: AfterhoursTheme.textMuted }]}>
+                      {reported ? 'REPORTED' : 'REPORT'}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
 
               {loading ? (
@@ -960,6 +1061,13 @@ export default function EventDetailsScreen() {
                           This event has already started and is no longer taking sign-ups or point investments.
                         </Text>
                       </View>
+                    ) : isBusinessPending ? (
+                      <View style={styles.actionCard}>
+                        <Text style={styles.actionTitle}>BUSINESS ACCOUNT PENDING</Text>
+                        <Text style={styles.actionHint}>
+                          Organizer tools for this event unlock once an admin approves your business account.
+                        </Text>
+                      </View>
                     ) : isBusiness ? (
                       <View style={styles.actionCard}>
                         <View style={styles.businessHeaderRow}>
@@ -1011,6 +1119,85 @@ export default function EventDetailsScreen() {
                                     {demandSummary.budget_counts?.[option.value] ?? 0}
                                   </Text>
                                 </View>
+                              ))}
+                            </View>
+
+                            <Text style={styles.demandSectionLabel}>EXPECTED ARRIVAL TIME</Text>
+                            <View style={styles.demandGrid}>
+                              {arrivalTimeOptions.map((option) => (
+                                <View key={option.value} style={styles.demandChip}>
+                                  <Text style={styles.demandChipLabel}>{option.label}</Text>
+                                  <Text style={styles.demandChipValue}>
+                                    {demandSummary.arrival_time_counts?.[option.value] ?? 0}
+                                  </Text>
+                                </View>
+                              ))}
+                            </View>
+
+                            <Text style={styles.demandSectionLabel}>VIP / PREMIUM TICKET INTEREST</Text>
+                            <View style={styles.demandGrid}>
+                              {[
+                                { value: 'true', label: 'Interested' },
+                                { value: 'false', label: 'Not interested' },
+                              ].map((option) => (
+                                <View key={option.value} style={styles.demandChip}>
+                                  <Text style={styles.demandChipLabel}>{option.label}</Text>
+                                  <Text style={styles.demandChipValue}>
+                                    {demandSummary.vitp_tickets_counts?.[option.value] ?? 0}
+                                  </Text>
+                                </View>
+                              ))}
+                            </View>
+
+                            <Text style={styles.demandSectionLabel}>PEOPLE COMING</Text>
+                            <View style={styles.demandGrid}>
+                              {peopleOptions.map((option) => (
+                                <View key={option} style={styles.demandChip}>
+                                  <Text style={styles.demandChipLabel}>{option}</Text>
+                                  <Text style={styles.demandChipValue}>
+                                    {demandSummary.people_counts?.[option] ?? 0}
+                                  </Text>
+                                </View>
+                              ))}
+                            </View>
+
+                            {event.organizer_questions.map((question) => {
+                              const answerData = demandSummary.answer_counts?.[question.id]
+                              return (
+                                <View key={question.id} style={styles.demandQuestion}>
+                                  <Text style={styles.demandSectionLabel}>{question.prompt}</Text>
+                                  {question.type === 'choice' && answerData && !Array.isArray(answerData) ? (
+                                    <View style={styles.demandGrid}>
+                                      {(question.options ?? []).map((option) => (
+                                        <View key={option} style={styles.demandChip}>
+                                          <Text style={styles.demandChipLabel}>{option}</Text>
+                                          <Text style={styles.demandChipValue}>
+                                            {answerData[option] ?? 0}
+                                          </Text>
+                                        </View>
+                                      ))}
+                                    </View>
+                                  ) : Array.isArray(answerData) ? (
+                                    <View style={styles.demandAnswers}>
+                                      {answerData.map((answer, index) => (
+                                        <Text key={`${answer}-${index}`} style={styles.demandAnswer}>
+                                          {answer}
+                                        </Text>
+                                      ))}
+                                    </View>
+                                  ) : null}
+                                </View>
+                              )
+                            })}
+
+                            <Text style={styles.demandSectionLabel}>
+                              WHAT WOULD MAKE THIS EVENT UNFORGETTABLE?
+                            </Text>
+                            <View style={styles.demandAnswers}>
+                              {(demandSummary.unforgettable_answers ?? []).map((answer, index) => (
+                                <Text key={`${answer}-${index}`} style={styles.demandAnswer}>
+                                  {answer}
+                                </Text>
                               ))}
                             </View>
                           </View>
@@ -1261,6 +1448,32 @@ export default function EventDetailsScreen() {
           />
         ) : null}
 
+        {event ? (
+          <ReportSheet
+            visible={reportOpen}
+            eventName={event.artist_name}
+            onSubmit={submitReport}
+            onClose={() => setReportOpen(false)}
+          />
+        ) : null}
+
+        <ConfirmDialog
+          visible={deleteOpen}
+          icon="trash-2"
+          title="Delete this event?"
+          message="It will be removed for everyone. Points people invested are refunded. This cannot be undone."
+          confirmLabel="DELETE EVENT"
+          cancelLabel="KEEP IT"
+          destructive
+          busy={deleteBusy}
+          error={deleteError}
+          onConfirm={() => void confirmAdminDelete()}
+          onCancel={() => {
+            if (deleteBusy) return
+            setDeleteOpen(false)
+          }}
+        />
+
         <ConfirmDialog
           visible={optOutOpen}
           icon="log-out"
@@ -1378,7 +1591,27 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   scrollContent: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 32 },
   phoneColumn: { width: '100%', maxWidth: 440, alignSelf: 'center' },
-  topBar: { alignItems: 'flex-start', paddingVertical: 12 },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+  },
+  topAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+  },
+  topActionPressed: { opacity: 0.7 },
+  topActionText: { color: AfterhoursTheme.textSecondary, fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
+  topActionDanger: { borderColor: 'rgba(255,136,136,0.45)', backgroundColor: 'rgba(255,136,136,0.08)' },
+  topActionDangerText: { color: '#FF8888', fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
   backButton: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 8 },
   backText: { color: AfterhoursTheme.textPrimary, fontSize: 13, fontWeight: '800', letterSpacing: 0.7 },
   state: { minHeight: 220, alignItems: 'center', justifyContent: 'center' },
@@ -1810,6 +2043,26 @@ const styles = StyleSheet.create({
   },
   demandChipLabel: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '700' },
   demandChipValue: { color: AfterhoursTheme.lime, fontSize: 12, fontWeight: '900' },
+  demandSectionLabel: {
+    color: AfterhoursTheme.textSecondary,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+    marginTop: 8,
+  },
+  demandQuestion: { gap: 7 },
+  demandAnswers: { gap: 7 },
+  demandAnswer: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 12,
+    lineHeight: 18,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    borderRadius: 9,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: AfterhoursTheme.surface,
+  },
   claimedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
