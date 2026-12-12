@@ -77,6 +77,13 @@ export function AuthPanel() {
   const isRegister = mode === 'register'
   const isBusinessRegister = isRegister && accountType === 'business'
 
+  const selectAccountType = (nextAccountType: AccountType) => {
+    setAccountType(nextAccountType)
+    console.log(accountType)
+    console.log(nextAccountType)
+    setErrorMessage(null)
+  }
+
   const completeSignIn = async (user: User) => {
     haptics.success()
     let synchronizationError: unknown = null
@@ -137,6 +144,7 @@ export function AuthPanel() {
 
       setBusy(true)
       try {
+        console.warn(accountType)
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
           password,
@@ -280,13 +288,14 @@ export function AuthPanel() {
           {isRegister ? (
             <>
               <Text style={styles.fieldLabel}>ACCOUNT TYPE</Text>
-              <View style={styles.accountTypeGrid}>
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel="Account type"
+                style={styles.accountTypeGrid}>
                 <Pressable
-                  onPress={() => {
-                    haptics.selection()
-                    setAccountType('user')
-                    setErrorMessage(null)
-                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: accountType === 'user' }}
+                  onPress={() => selectAccountType('user')}
                   style={[
                     styles.accountTypeCard,
                     accountType === 'user' && styles.accountTypeCardActive,
@@ -310,7 +319,6 @@ export function AuthPanel() {
 
                 <Pressable
                   onPress={() => {
-                    haptics.selection()
                     setAccountType('business')
                     setErrorMessage(null)
                   }}

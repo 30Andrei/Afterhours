@@ -16,7 +16,9 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { EventListCard } from '@/components/events/EventListCard'
 import { FollowButton, FollowStats } from '@/components/social/FollowControls'
+import { useImageViewer } from '@/components/ImageViewer'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
+import { ProfileRankCard } from '@/components/profile/ProfileRankCard'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { type EventSummary } from '@/lib/events'
@@ -32,6 +34,7 @@ type PublicProfile = {
   points?: number
   account_type: 'user' | 'business' | null
   organization_name: string | null
+  account_type: string | null
 }
 
 type ProfileFeedItem =
@@ -40,34 +43,23 @@ type ProfileFeedItem =
   | { id: string; kind: 'voted'; event: ProfileVotedEvent }
   | { id: string; kind: 'empty'; message: string }
 
-const promoterRanks = [
-  { name: 'Newbie', range: '0–5 events', maxEvents: 5 },
-  { name: 'Rising Hype', range: '6–10 events', maxEvents: 10 },
-  { name: 'Crowd Favourite', range: '11–20 events', maxEvents: 20 },
-  { name: 'Certified Promoter', range: '21–40 events', maxEvents: 40 },
-  { name: 'Legend', range: '41+ events', maxEvents: Number.POSITIVE_INFINITY },
-] as const
-
-function getPromoterRank(eventCount: number) {
-  return promoterRanks.find((rank) => eventCount <= rank.maxEvents) ?? promoterRanks[0]
-}
-
 export default function UserProfileScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>()
   const profileId = Array.isArray(id) ? id[0] : id
   const { session } = useAuth()
   const viewerId = session?.user.id ?? null
   const isOwnProfile = Boolean(viewerId && viewerId === profileId)
+  const openImage = useImageViewer()
   const [profile, setProfile] = useState<PublicProfile | null>(null)
   const [followStats, setFollowStats] = useState<FollowStatsData | null>(null)
   const [followError, setFollowError] = useState<string | null>(null)
   const [events, setEvents] = useState<EventSummary[]>([])
   const [votedEvents, setVotedEvents] = useState<ProfileVotedEvent[]>([])
+  const [totalPointsSpent, setTotalPointsSpent] = useState(0)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [showRankRange, setShowRankRange] = useState(false)
   const requestId = useRef(0)
 
   const loadProfile = useCallback(
@@ -77,6 +69,7 @@ export default function UserProfileScreen() {
         setProfile(null)
         setEvents([])
         setVotedEvents([])
+        setTotalPointsSpent(0)
         setError('This profile could not be found.')
         setLoading(false)
         return
@@ -87,6 +80,7 @@ export default function UserProfileScreen() {
         setProfile(null)
         setEvents([])
         setVotedEvents([])
+        setTotalPointsSpent(0)
       }
       setError(null)
 
@@ -119,6 +113,7 @@ export default function UserProfileScreen() {
         setFollowStats(stats)
         setEvents(profileEvents.organizedEvents)
         setVotedEvents(profileEvents.votedEvents)
+        setTotalPointsSpent(profileEvents.totalPointsSpent)
       } catch (caught) {
         if (currentRequestId !== requestId.current) return
         console.error('[UserProfileScreen] Could not load profile:', caught)
@@ -127,6 +122,7 @@ export default function UserProfileScreen() {
           setProfile(null)
           setEvents([])
           setVotedEvents([])
+          setTotalPointsSpent(0)
         }
       } finally {
         if (currentRequestId === requestId.current) setLoading(false)
@@ -190,7 +186,6 @@ export default function UserProfileScreen() {
     router.push({ pathname: '/event/[id]', params: { id: eventId } })
   }
 
-  const rank = getPromoterRank(events.length)
   const feedItems: ProfileFeedItem[] = [
     { id: 'organized-heading', kind: 'heading', title: 'NIGHTS PLANNED' },
     ...(events.length > 0
@@ -275,21 +270,23 @@ export default function UserProfileScreen() {
                 </Pressable>
 
                 <View style={styles.profileCard}>
-                  {/* Points are private: only the owner sees their balance */}
-                  {isOwnProfile && profile.points !== undefined ? (
-                      <View
-                        accessible
-                        accessibilityLabel={`${profile.points.toLocaleString('en-US')} points`}
-                        style={styles.pointsPill}>
-                        <PointsIcon size={13} />
-                        <Text style={styles.pointsValue}>
-                          {profile.points.toLocaleString('en-US')}
-                        </Text>
-                        <Text style={styles.pointsLabel}>PTS</Text>
-                      </View>
-                  ) : null}
+                    {/* <View
+                      accessible
+                      accessibilityLabel={`${profile.points.toLocaleString('en-US')} points`}
+                      style={styles.pointsPill}>
+                      <Feather name="star" size={13} color={AfterhoursTheme.lime} />
+                      <Text style={styles.pointsValue}>
+                        {profile.points.toLocaleString('en-US')}
+                      </Text>
+                      <Text style={styles.pointsLabel}>PTS</Text>
+                    </View> */}
                   {avatarUrl ? (
-                    <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+                    <Pressable
+                      accessibilityRole="imagebutton"
+                      accessibilityLabel="View profile photo"
+                      onPress={() => openImage({ uri: avatarUrl, title: `@${profile.username}` })}>
+                      <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+                    </Pressable>
                   ) : (
                     <View style={styles.avatarPlaceholder}>
                       <Feather name="user" size={29} color={AfterhoursTheme.lime} />
@@ -463,6 +460,7 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     gap: 10,
     marginTop: 13,
+    marginBottom: 13,
   },
   username: {
     // flex: 1,
@@ -497,69 +495,6 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     fontVariant: ['tabular-nums'],
   },
-  rankButton: {
-    // flexDirection: 'row',
-    // alignItems: 'center',
-    gap: 11,
-    // height: '10%',
-    alignSelf: 'center',
-    marginTop: 16,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(212, 255, 0, 0.45)',
-    backgroundColor: '#bce20049'
-  },
-  rankIcon: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-    backgroundColor: AfterhoursTheme.lime,
-  },
-  // rankText: { flex: 1, gap: 3 },
-  rankLabel: {
-    color: AfterhoursTheme.textSecondary,
-    fontSize: 8,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  rankName: {
-    color: AfterhoursTheme.lime,
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  rankToggle: {
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: AfterhoursTheme.border,
-    backgroundColor: AfterhoursTheme.surfaceElevated,
-  },
-  rankRange: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    borderRadius: 10,
-    backgroundColor: AfterhoursTheme.surfaceElevated,
-    borderWidth: 1,
-    borderColor: AfterhoursTheme.border,
-  },
-  rankRangeLabel: {
-    color: AfterhoursTheme.textSecondary,
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  rankRangeValue: { color: AfterhoursTheme.lime, fontSize: 13, fontWeight: '800' },
   refreshError: {
     color: '#FF8888',
     fontSize: 12,
