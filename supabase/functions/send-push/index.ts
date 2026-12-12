@@ -9,6 +9,8 @@ type NotificationRow = {
     | 'new_follower'
     | 'following_created_event'
     | 'following_going'
+    | 'drop_approved'
+    | 'drop_rejected'
   event_id: string | null
   actor_id: string | null
   points: number | null
@@ -151,6 +153,10 @@ Deno.serve(async (request) => {
       notification.type === 'following_going'
     ) {
       return await sendFollowingActivityPush(supabaseAdmin, notification)
+    }
+
+    if (notification.type === 'drop_approved' || notification.type === 'drop_rejected') {
+      return await sendDropDecisionPush(supabaseAdmin, notification)
     }
 
     if (
@@ -343,6 +349,36 @@ async function sendFollowingActivityPush(
       to: row.token,
       title,
       body,
+      sound: 'default',
+      data: { event_id: notification.event_id ?? undefined, notification_type: notification.type },
+    }))
+
+  return await deliver(supabaseAdmin, messages)
+}
+
+async function sendDropDecisionPush(supabaseAdmin: AdminClient, notification: NotificationRow) {
+  if (!notification.event_id) return Response.json({ ignored: true })
+
+  const [eventResult, tokenResult] = await Promise.all([
+    supabaseAdmin.from('events').select('artist_name').eq('id', notification.event_id).maybeSingle(),
+    supabaseAdmin.from('push_tokens').select('token').eq('user_id', notification.recipient_id),
+  ])
+  const failure = eventResult.error ?? tokenResult.error
+  if (failure) {
+    console.error('Could not prepare drop decision push:', failure)
+    return Response.json({ error: 'Could not prepare push notification.' }, { status: 500 })
+  }
+
+  const eventName = (eventResult.data as { artist_name: string } | null)?.artist_name ?? 'your event'
+  const approved = notification.type === 'drop_approved'
+  const messages = ((tokenResult.data ?? []) as { token: string }[])
+    .filter((row) => /^Expo(nent)?PushToken\[/.test(row.token))
+    .map((row): ExpoPushMessage => ({
+      to: row.token,
+      title: approved ? 'Drop request approved' : 'Drop request declined',
+      body: approved
+        ? `You're no longer hosting ${eventName}.`
+        : `You're still hosting ${eventName}.`,
       sound: 'default',
       data: { event_id: notification.event_id ?? undefined, notification_type: notification.type },
     }))

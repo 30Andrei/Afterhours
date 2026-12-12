@@ -149,6 +149,22 @@ export async function requestClaimDrop(eventId: string, reason: string) {
   if (error) throw error
 }
 
+export type DropDecision = {
+  request_id: string
+  event_id: string
+  request_status: DropStatus
+  admin_note: string | null
+  reviewed_at: string
+}
+
+/** Approved drop requests of the last 30 days (the claim itself no longer exists). */
+export async function fetchMyDropDecisions(): Promise<DropDecision[]> {
+  const { data, error } = await supabase.rpc('get_my_drop_decisions')
+  if (missingFunction(error)) return []
+  if (error) throw error
+  return (data ?? []) as DropDecision[]
+}
+
 // ---------------------------------------------------------------- admin
 
 export async function fetchClaimDropRequests(status: DropStatus): Promise<ClaimDropRequest[]> {

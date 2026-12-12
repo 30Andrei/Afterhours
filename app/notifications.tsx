@@ -54,6 +54,8 @@ function NotificationCard({
       ? SOCIAL_COPY[notification.type]
       : null
   const isPoints = notification.type === 'event_points'
+  const isDropApproved = notification.type === 'drop_approved'
+  const isDropRejected = notification.type === 'drop_rejected'
   const actorName = notification.actor ? socialDisplayName(notification.actor) : 'Someone'
 
   let detail: string
@@ -61,6 +63,10 @@ function NotificationCard({
     detail = `Tap to see their profile · ${date}`
   } else if (social) {
     detail = venueName ? `${venueName} · ${date}` : date
+  } else if (isDropApproved) {
+    detail = `An admin approved your request · ${date}`
+  } else if (isDropRejected) {
+    detail = `An admin declined your request · ${date}`
   } else if (isPoints) {
     detail = eventName
   } else {
@@ -87,9 +93,16 @@ function NotificationCard({
           </View>
         </View>
       ) : (
-        <View style={styles.icon}>
+        <View
+          style={[
+            styles.icon,
+            isDropApproved && styles.iconDropApproved,
+            isDropRejected && styles.iconDropRejected,
+          ]}>
           <Feather
-            name={isPoints ? 'award' : 'map-pin'}
+            name={
+              isDropApproved ? 'log-out' : isDropRejected ? 'shield' : isPoints ? 'award' : 'map-pin'
+            }
             size={18}
             color={AfterhoursTheme.textDark}
           />
@@ -106,9 +119,13 @@ function NotificationCard({
           </Text>
         ) : (
           <Text style={styles.notificationTitle}>
-            {isPoints
-              ? `${notification.points ?? 0} points added to your event`
-              : `New event near you: ${eventName}`}
+            {isDropApproved
+              ? `Drop approved: you’re no longer hosting ${eventName}`
+              : isDropRejected
+                ? `Drop declined: you’re still hosting ${eventName}`
+                : isPoints
+                  ? `${notification.points ?? 0} points added to your event`
+                  : `New event near you: ${eventName}`}
           </Text>
         )}
         {notification.type === 'following_created_event' ? (
@@ -306,6 +323,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconDropApproved: { backgroundColor: '#FFC94D' },
+  iconDropRejected: { backgroundColor: '#FF8888' },
   notificationCopy: { flex: 1 },
   followBadge: {
     position: 'absolute',

@@ -10,6 +10,7 @@ import { fetchEventSummariesByIds, type EventSummary } from '@/lib/events'
 import { haptics } from '@/lib/haptics'
 import {
   describeError,
+  fetchMyDropDecisions,
   fetchMyHostedEvents,
   formatHostedDate,
   requestClaimDrop,
@@ -19,10 +20,12 @@ import {
 } from '@/lib/hosting'
 
 type HostedRow = MyHostedEvent & { event: EventSummary }
+type DroppedRow = { request_id: string; event_id: string; reviewed_at: string; name: string }
 
 /** Business dashboard: the events you host, their details and drop requests. */
 export function HostedEventsSection({ refreshKey }: { refreshKey: number }) {
   const [rows, setRows] = useState<HostedRow[]>([])
+  const [dropped, setDropped] = useState<DroppedRow[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -34,8 +37,13 @@ export function HostedEventsSection({ refreshKey }: { refreshKey: number }) {
     const current = ++requestId.current
     setLoading(true)
     try {
-      const hosted = await fetchMyHostedEvents()
-      const events = await fetchEventSummariesByIds(hosted.map((row) => row.event_id))
+      const [hosted, decisions] = await Promise.all([
+        fetchMyHostedEvents(),
+        fetchMyDropDecisions().catch(() => []),
+      ])
+      const events = await fetchEventSummariesByIds([
+        ...new Set([...hosted.map((row) => row.event_id), ...decisions.map((row) => row.event_id)]),
+      ])
       const eventsById = new Map(events.map((event) => [event.id, event]))
       const next = hosted
         .map((row) => {
@@ -54,6 +62,18 @@ export function HostedEventsSection({ refreshKey }: { refreshKey: number }) {
           return aPast ? bTime - aTime : aTime - bTime
         })
       if (current !== requestId.current) return
+      const hostedIds = new Set(next.map((row) => row.event_id))
+      setDropped(
+        decisions
+          // Re-claimed later? Then it's back in the main list.
+          .filter((row) => !hostedIds.has(row.event_id))
+          .map((row) => ({
+            request_id: row.request_id,
+            event_id: row.event_id,
+            reviewed_at: row.reviewed_at,
+            name: eventsById.get(row.event_id)?.artist_name ?? 'Event',
+          }))
+      )
       setRows(next)
       setError(null)
     } catch (caught) {
@@ -182,6 +202,35 @@ export function HostedEventsSection({ refreshKey }: { refreshKey: number }) {
         })
       )}
 
+      {dropped.length > 0 ? (
+        <View style={styles.droppedBlock}>
+          <Text style={styles.droppedHeading}>DROPPED</Text>
+          {dropped.map((row) => (
+            <Pressable
+              key={row.request_id}
+              onPress={() => router.push({ pathname: '/event/[id]', params: { id: row.event_id } })}
+              style={styles.droppedRow}>
+              <View style={styles.droppedIcon}>
+                <Feather name="check" size={13} color={AfterhoursTheme.textDark} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.droppedName} numberOfLines={1}>
+                  {row.name}
+                </Text>
+                <Text style={styles.droppedMeta}>
+                  Drop approved
+                  {' · '}
+                  {new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(
+                    new Date(row.reviewed_at)
+                  )}
+                  {' · you’re no longer hosting'}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
       <ClaimEventSheet
         visible={editRow !== null}
         mode="edit"
@@ -266,6 +315,28 @@ const styles = StyleSheet.create({
   statusPillDeclined: { backgroundColor: 'rgba(255,136,136,0.1)' },
   statusPillText: { color: '#FFC94D', fontSize: 10, fontWeight: '900', letterSpacing: 0.5, flexShrink: 1 },
   actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  droppedBlock: { gap: 8, marginTop: 4 },
+  droppedHeading: { color: AfterhoursTheme.textSecondary, fontSize: 11, fontWeight: '900', letterSpacing: 0.8 },
+  droppedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: AfterhoursTheme.border,
+  },
+  droppedIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFC94D',
+  },
+  droppedName: { color: AfterhoursTheme.textSecondary, fontSize: 13, fontWeight: '800' },
+  droppedMeta: { color: AfterhoursTheme.textMuted, fontSize: 11, marginTop: 2 },
   actionPrimary: {
     flex: 1,
     flexDirection: 'row',

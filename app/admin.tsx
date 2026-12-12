@@ -38,14 +38,16 @@ import {
   fetchClaimDropRequests,
   reviewClaimDrop,
   type ClaimDropRequest,
+  type DropStatus,
 } from '@/lib/hosting'
 import { haptics } from '@/lib/haptics'
 
-type Section = 'reports' | 'business' | 'users'
+type Section = 'reports' | 'business' | 'drops' | 'users'
 
 const SECTIONS: { key: Section; label: string; icon: React.ComponentProps<typeof Feather>['name'] }[] = [
   { key: 'reports', label: 'REPORTS', icon: 'flag' },
   { key: 'business', label: 'BUSINESS', icon: 'briefcase' },
+  { key: 'drops', label: 'DROPS', icon: 'log-out' },
   { key: 'users', label: 'USERS', icon: 'users' },
 ]
 
@@ -65,7 +67,6 @@ type PendingConfirm =
   | { kind: 'review'; request: BusinessRequest; approve: boolean }
   | { kind: 'drop'; request: ClaimDropRequest; approve: boolean }
 
-type BusinessFilter = BusinessStatus | 'drops'
 
 export default function AdminScreen() {
   const { session, isAdmin, isLoading: authLoading, refreshProfile } = useAuth()
@@ -78,8 +79,10 @@ export default function AdminScreen() {
   const [reports, setReports] = useState<ReportedEvent[]>([])
   const [reportsLoading, setReportsLoading] = useState(false)
 
-  const [businessFilter, setBusinessFilter] = useState<BusinessFilter>('pending')
+  const [businessFilter, setBusinessFilter] = useState<BusinessStatus>('pending')
+  const [dropFilter, setDropFilter] = useState<DropStatus>('pending')
   const [dropRequests, setDropRequests] = useState<ClaimDropRequest[]>([])
+  const [dropsLoading, setDropsLoading] = useState(false)
   const [pendingDropCount, setPendingDropCount] = useState(0)
   const [requests, setRequests] = useState<BusinessRequest[]>([])
   const [pendingCount, setPendingCount] = useState<number | null>(null)
@@ -141,22 +144,20 @@ export default function AdminScreen() {
     }
   }, [])
 
-  const loadDropRequests = useCallback(async () => {
-    setRequestsLoading(true)
-    try {
-      const rows = await fetchClaimDropRequests('pending')
-      setDropRequests(rows)
-      setPendingDropCount(rows.length)
-    } catch (caught) {
-      showNotice(adminErrorMessage(caught, 'Could not load drop requests.'), true)
-    } finally {
-      setRequestsLoading(false)
-    }
-  }, [showNotice])
-
-  const loadBusinessSection = useCallback(
-    (filter: BusinessFilter) => (filter === 'drops' ? loadDropRequests() : loadRequests(filter)),
-    [loadDropRequests, loadRequests]
+  const loadDropRequests = useCallback(
+    async (status: DropStatus) => {
+      setDropsLoading(true)
+      try {
+        const rows = await fetchClaimDropRequests(status)
+        setDropRequests(rows)
+        if (status === 'pending') setPendingDropCount(rows.length)
+      } catch (caught) {
+        showNotice(adminErrorMessage(caught, 'Could not load drop requests.'), true)
+      } finally {
+        setDropsLoading(false)
+      }
+    },
+    [showNotice]
   )
 
   const loadUsers = useCallback(
@@ -188,8 +189,13 @@ export default function AdminScreen() {
 
   useEffect(() => {
     if (!isAdmin || section !== 'business') return
-    void loadBusinessSection(businessFilter)
-  }, [businessFilter, isAdmin, loadBusinessSection, section])
+    void loadRequests(businessFilter)
+  }, [businessFilter, isAdmin, loadRequests, section])
+
+  useEffect(() => {
+    if (!isAdmin || section !== 'drops') return
+    void loadDropRequests(dropFilter)
+  }, [dropFilter, isAdmin, loadDropRequests, section])
 
   useEffect(() => {
     if (!isAdmin || section !== 'users') return
@@ -206,8 +212,10 @@ export default function AdminScreen() {
         section === 'reports'
           ? loadReports()
           : section === 'business'
-            ? loadBusinessSection(businessFilter)
-            : loadUsers(query),
+            ? loadRequests(businessFilter)
+            : section === 'drops'
+              ? loadDropRequests(dropFilter)
+              : loadUsers(query),
         loadPendingCount(),
       ])
     } finally {
@@ -374,8 +382,10 @@ export default function AdminScreen() {
               item.key === 'reports'
                 ? reports.length
                 : item.key === 'business'
-                  ? (pendingCount ?? 0) + pendingDropCount
-                  : 0
+                  ? pendingCount ?? 0
+                  : item.key === 'drops'
+                    ? pendingDropCount
+                    : 0
             return (
               <Pressable
                 key={item.key}
@@ -389,7 +399,7 @@ export default function AdminScreen() {
                 accessibilityState={{ selected: active }}>
                 <Feather
                   name={item.icon}
-                  size={13}
+                  size={16}
                   color={active ? AfterhoursTheme.textDark : AfterhoursTheme.textSecondary}
                 />
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>{item.label}</Text>
@@ -516,7 +526,7 @@ export default function AdminScreen() {
           ) : section === 'business' ? (
             <>
               <View style={styles.filterRow}>
-                {(['pending', 'approved', 'rejected', 'drops'] as const).map((status) => (
+                {(['pending', 'approved', 'rejected'] as const).map((status) => (
                   <Pressable
                     key={status}
                     onPress={() => {
@@ -529,84 +539,13 @@ export default function AdminScreen() {
                         styles.filterChipText,
                         businessFilter === status && styles.filterChipTextActive,
                       ]}>
-                      {status === 'pending'
-                        ? 'WAITING'
-                        : status === 'approved'
-                          ? 'APPROVED'
-                          : status === 'rejected'
-                            ? 'DECLINED'
-                            : `DROPS${pendingDropCount > 0 ? ` · ${pendingDropCount}` : ''}`}
+                      {status === 'pending' ? 'WAITING' : status === 'approved' ? 'APPROVED' : 'DECLINED'}
                     </Text>
                   </Pressable>
                 ))}
               </View>
 
-              {businessFilter === 'drops' ? (
-                requestsLoading && dropRequests.length === 0 ? (
-                  <ActivityIndicator style={{ marginTop: 30 }} color={AfterhoursTheme.lime} />
-                ) : dropRequests.length === 0 ? (
-                  <View style={styles.empty}>
-                    <Feather name="log-out" size={28} color={AfterhoursTheme.textSecondary} />
-                    <Text style={styles.emptyTitle}>NO DROP REQUESTS</Text>
-                    <Text style={styles.emptyText}>
-                      When a business asks to stop hosting a claimed event, it shows up here.
-                    </Text>
-                  </View>
-                ) : (
-                  dropRequests.map((request) => (
-                    <View key={request.request_id} style={styles.card}>
-                      <Pressable
-                        onPress={() =>
-                          router.push({ pathname: '/event/[id]', params: { id: request.event_id } })
-                        }
-                        style={styles.businessTop}>
-                        <View style={styles.businessIcon}>
-                          <Feather name="log-out" size={18} color="#FF8888" />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.cardTitle} numberOfLines={1}>
-                            {request.artist_name}
-                          </Text>
-                          <Text style={styles.cardMeta} numberOfLines={1}>
-                            {request.venue_name} · {formatDate(request.event_at)}
-                          </Text>
-                          <Text style={styles.cardMeta} numberOfLines={1}>
-                            Host: {request.organization_name ?? 'Unknown'}
-                            {request.business_username ? ` (@${request.business_username})` : ''}
-                          </Text>
-                        </View>
-                        <Feather name="chevron-right" size={18} color={AfterhoursTheme.textMuted} />
-                      </Pressable>
-                      <View style={styles.notes}>
-                        <Text style={styles.note}>“{request.reason}”</Text>
-                      </View>
-                      <Text style={styles.cardFoot}>Requested {formatDate(request.requested_at)}</Text>
-                      <View style={styles.actions}>
-                        <Pressable
-                          onPress={() => {
-                            haptics.light()
-                            setConfirmError(null)
-                            setConfirm({ kind: 'drop', request, approve: false })
-                          }}
-                          style={[styles.actionButton, styles.actionGhost]}>
-                          <Feather name="shield" size={14} color={AfterhoursTheme.textPrimary} />
-                          <Text style={styles.actionGhostText}>KEEP HOST</Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={() => {
-                            haptics.warning()
-                            setConfirmError(null)
-                            setConfirm({ kind: 'drop', request, approve: true })
-                          }}
-                          style={[styles.actionButton, styles.actionDanger]}>
-                          <Feather name="log-out" size={14} color="#FFFFFF" />
-                          <Text style={styles.actionDangerText}>LET THEM DROP</Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  ))
-                )
-              ) : requestsLoading && requests.length === 0 ? (
+              {requestsLoading && requests.length === 0 ? (
                 <ActivityIndicator style={{ marginTop: 30 }} color={AfterhoursTheme.lime} />
               ) : requests.length === 0 ? (
                 <View style={styles.empty}>
@@ -689,6 +628,98 @@ export default function AdminScreen() {
                   </View>
                 ))
               )}
+            </>
+          ) : section === 'drops' ? (
+            <>
+              <View style={styles.filterRow}>
+                {(['pending', 'approved', 'rejected'] as const).map((status) => (
+                  <Pressable
+                    key={status}
+                    onPress={() => {
+                      haptics.selection()
+                      setDropFilter(status)
+                    }}
+                    style={[styles.filterChip, dropFilter === status && styles.filterChipActive]}>
+                    <Text
+                      style={[styles.filterChipText, dropFilter === status && styles.filterChipTextActive]}>
+                      {status === 'pending' ? 'WAITING' : status === 'approved' ? 'APPROVED' : 'DECLINED'}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              {                dropsLoading && dropRequests.length === 0 ? (
+                  <ActivityIndicator style={{ marginTop: 30 }} color={AfterhoursTheme.lime} />
+                ) : dropRequests.length === 0 ? (
+                  <View style={styles.empty}>
+                    <Feather name="log-out" size={28} color={AfterhoursTheme.textSecondary} />
+                    <Text style={styles.emptyTitle}>
+                      {dropFilter === 'pending' ? 'NO DROP REQUESTS' : 'NOTHING HERE'}
+                    </Text>
+                    <Text style={styles.emptyText}>
+                      When a business asks to stop hosting a claimed event, it shows up here.
+                    </Text>
+                  </View>
+                ) : (
+                  dropRequests.map((request) => (
+                    <View key={request.request_id} style={styles.card}>
+                      <Pressable
+                        onPress={() =>
+                          router.push({ pathname: '/event/[id]', params: { id: request.event_id } })
+                        }
+                        style={styles.businessTop}>
+                        <View style={styles.businessIcon}>
+                          <Feather name="log-out" size={18} color="#FF8888" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.cardTitle} numberOfLines={1}>
+                            {request.artist_name}
+                          </Text>
+                          <Text style={styles.cardMeta} numberOfLines={1}>
+                            {request.venue_name} · {formatDate(request.event_at)}
+                          </Text>
+                          <Text style={styles.cardMeta} numberOfLines={1}>
+                            Host: {request.organization_name ?? 'Unknown'}
+                            {request.business_username ? ` (@${request.business_username})` : ''}
+                          </Text>
+                        </View>
+                        <Feather name="chevron-right" size={18} color={AfterhoursTheme.textMuted} />
+                      </Pressable>
+                      <View style={styles.notes}>
+                        <Text style={styles.note}>“{request.reason}”</Text>
+                      </View>
+                      <Text style={styles.cardFoot}>
+                        {request.request_status === 'pending'
+                          ? `Requested ${formatDate(request.requested_at)}`
+                          : `${request.request_status === 'approved' ? 'Approved' : 'Declined'} ${formatDate(request.reviewed_at)}`}
+                      </Text>
+                      {request.request_status === 'pending' ? (
+                      <View style={styles.actions}>
+                        <Pressable
+                          onPress={() => {
+                            haptics.light()
+                            setConfirmError(null)
+                            setConfirm({ kind: 'drop', request, approve: false })
+                          }}
+                          style={[styles.actionButton, styles.actionGhost]}>
+                          <Feather name="shield" size={14} color={AfterhoursTheme.textPrimary} />
+                          <Text style={styles.actionGhostText}>KEEP HOST</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            haptics.warning()
+                            setConfirmError(null)
+                            setConfirm({ kind: 'drop', request, approve: true })
+                          }}
+                          style={[styles.actionButton, styles.actionDanger]}>
+                          <Feather name="log-out" size={14} color="#FFFFFF" />
+                          <Text style={styles.actionDangerText}>LET THEM DROP</Text>
+                        </Pressable>
+                      </View>
+                      ) : null}
+                    </View>
+                  ))
+                )}
             </>
           ) : (
             <>
@@ -821,20 +852,22 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', gap: 8, paddingHorizontal: 20, marginBottom: 12 },
   tab: {
     flex: 1,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    height: 40,
+    gap: 4,
+    height: 54,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: AfterhoursTheme.border,
     backgroundColor: 'rgba(0,0,0,0.45)',
   },
   tabActive: { backgroundColor: AfterhoursTheme.lime, borderColor: AfterhoursTheme.lime },
-  tabText: { color: AfterhoursTheme.textSecondary, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
+  tabText: { color: AfterhoursTheme.textSecondary, fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
   tabTextActive: { color: AfterhoursTheme.textDark },
   tabBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
     minWidth: 18,
     height: 18,
     borderRadius: 9,
