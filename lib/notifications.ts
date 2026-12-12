@@ -3,6 +3,8 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { distanceInKilometers, EVENT_SEARCH_RADIUS_KM, type MapCoordinate } from '@/lib/events'
 import { supabase } from '@/lib/supabase'
 
+let nextNotificationsChannelId = 0
+
 export type NotificationType = 'event_created' | 'event_points'
 
 export type NotificationEvent = {
@@ -111,9 +113,10 @@ export function useNotifications(userId: string | null, coordinate: MapCoordinat
 
   useEffect(() => {
     if (!userId) return
+    const channelId = ++nextNotificationsChannelId
 
     const channel = supabase
-      .channel(`notifications-${userId}-${instanceId}`)
+      .channel(`notifications-${userId}-${instanceId}-${channelId}`)
       .on(
         'postgres_changes',
         {

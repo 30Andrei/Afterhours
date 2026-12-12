@@ -24,6 +24,7 @@ import Heading from '@/components/Heading';
 const PROFILES_TABLE = 'profiles';
 const POINTS_COLUMN = 'points';
 const USER_ID_COLUMN = 'id'; // matches auth.users.id
+let nextPointsChannelId = 0;
 
 /**
  * The signed-in user's points balance, kept live:
@@ -80,8 +81,9 @@ function useMyPoints() {
   // Live updates while the screen is mounted
   useEffect(() => {
     if (!userId) return;
+    const channelId = ++nextPointsChannelId;
     const channel = supabase
-      .channel(`points-${userId}`)
+      .channel(`points-${userId}-${channelId}`)
       .on(
         'postgres_changes',
         {
