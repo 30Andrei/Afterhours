@@ -1,6 +1,6 @@
 import { Feather } from '@expo/vector-icons';
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useRef } from 'react';
+import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AfterhoursTheme } from '@/constants/Colors';
 import { haptics } from '@/lib/haptics';
@@ -12,6 +12,58 @@ interface SegmentedTabsProps {
   votedCount: number;
   createdCount: number;
   onChangeTab: (tab: MyEventsTabKey) => void;
+}
+
+/** Height of the strip just above the footer where a swipe changes footer tab instead. */
+const FOOTER_SWIPE_STRIP = 70;
+
+/**
+ * Props for a View covering the whole page: a horizontal swipe anywhere on it switches
+ * section. It claims the swipe before the page-level tab swipe, except for swipes that
+ * start in a thin strip just above the footer, which still move between footer tabs.
+ */
+export function useSectionSwipe(
+  activeTab: MyEventsTabKey,
+  onChangeTab: (tab: MyEventsTabKey) => void,
+) {
+  const latest = useRef({ activeTab, onChangeTab });
+  latest.current = { activeTab, onChangeTab };
+  const viewRef = useRef<React.ComponentRef<typeof View> | null>(null);
+  // Bottom edge of the area in window coordinates
+  const bottomEdge = useRef<number | null>(null);
+
+  const panHandlers = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, { dx, dy, y0 }) => {
+          if (bottomEdge.current !== null && y0 > bottomEdge.current - FOOTER_SWIPE_STRIP) {
+            return false;
+          }
+          return Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.5;
+        },
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderRelease: (_event, { dx, vx }) => {
+          if (Math.abs(dx) < 30 && Math.abs(vx) < 0.4) return;
+          const target: MyEventsTabKey = dx < 0 ? 'created' : 'voted';
+          const { activeTab: current, onChangeTab: change } = latest.current;
+          if (target === current) {
+            haptics.light();
+            return;
+          }
+          haptics.selection();
+          change(target);
+        },
+      }).panHandlers,
+    [],
+  );
+
+  const onLayout = () => {
+    viewRef.current?.measureInWindow((_x, y, _width, height) => {
+      bottomEdge.current = y + height;
+    });
+  };
+
+  return { ref: viewRef, onLayout, ...panHandlers };
 }
 
 /**

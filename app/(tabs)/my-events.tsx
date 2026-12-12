@@ -8,7 +8,7 @@ import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { HomeHeader } from '@/components/home/HomeHeader'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { MyEventCard } from '@/components/my-events/MyEventCard'
-import { type MyEventsTabKey, SegmentedTabs } from '@/components/my-events/SegmentedTabs'
+import { type MyEventsTabKey, SegmentedTabs, useSectionSwipe } from '@/components/my-events/SegmentedTabs'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useUserLocation } from '@/hooks/useUserLocation'
 import { useAuth } from '@/lib/auth-context'
@@ -23,6 +23,7 @@ export default function MyEventsScreen() {
   const { session, isLoading: isAuthLoading, refreshProfile } = useAuth()
   const { unreadCount } = useNotifications(session?.user.id ?? null, coordinate)
   const [activeTab, setActiveTab] = useState<MyEventsTabKey>('voted')
+  const sectionSwipe = useSectionSwipe(activeTab, setActiveTab)
   const [votedEvents, setVotedEvents] = useState<EventSummary[]>([])
   const [createdEvents, setCreatedEvents] = useState<EventSummary[]>([])
   const [loading, setLoading] = useState(true)
@@ -144,7 +145,7 @@ export default function MyEventsScreen() {
     <GraffitiBackground>
       <StatusBar style="light" />
       <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.phoneColumn}>
+        <View style={styles.phoneColumn} {...sectionSwipe}>
           <FlatList
             data={eventsToDisplay}
             keyExtractor={(item) => item.id}
