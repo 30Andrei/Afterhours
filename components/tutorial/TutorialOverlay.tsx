@@ -65,7 +65,8 @@ const pad = (all: number): Padding => ({ top: all, right: all, bottom: all, left
 // Tab icons are wrapped, so widen the hole to cover the whole button including its label.
 const TAB_PADDING: Padding = { top: 8, right: 18, bottom: 22, left: 18 }
 
-function buildSteps(isBusiness: boolean, signedIn: boolean): TutorialStep[] {
+// The tour is only offered to regular (non-business) accounts; see lib/tutorial.tsx.
+function buildSteps(signedIn: boolean): TutorialStep[] {
   const steps: TutorialStep[] = [
     {
       key: 'welcome',
@@ -115,35 +116,24 @@ function buildSteps(isBusiness: boolean, signedIn: boolean): TutorialStep[] {
     },
   ]
 
-  if (isBusiness) {
-    steps.push({
-      key: 'dashboard',
-      target: 'tab-business',
-      eyebrow: 'DASHBOARD',
-      title: 'REAL DEMAND, IN NUMBERS',
-      body: 'See the most wanted events in your cities and claim the ones worth hosting.',
+  steps.push(
+    {
+      key: 'create',
+      target: 'tab-create',
+      eyebrow: 'CREATE',
+      title: 'PROPOSE A NIGHT',
+      body: 'Pick an artist, a venue and a date. It costs 100 points, the crowd does the rest.',
+      padding: pad(6),
+    },
+    {
+      key: 'my-events',
+      target: 'tab-my-events',
+      eyebrow: 'MY EVENTS',
+      title: 'YOUR NIGHTS',
+      body: 'Events you backed with points and the ones you created, all in one place.',
       padding: TAB_PADDING,
-    })
-  } else {
-    steps.push(
-      {
-        key: 'create',
-        target: 'tab-create',
-        eyebrow: 'CREATE',
-        title: 'PROPOSE A NIGHT',
-        body: 'Pick an artist, a venue and a date. It costs 100 points, the crowd does the rest.',
-        padding: pad(6),
-      },
-      {
-        key: 'my-events',
-        target: 'tab-my-events',
-        eyebrow: 'MY EVENTS',
-        title: 'YOUR NIGHTS',
-        body: 'Events you backed with points and the ones you created, all in one place.',
-        padding: TAB_PADDING,
-      }
-    )
-  }
+    }
+  )
 
   steps.push(
     {
@@ -153,25 +143,17 @@ function buildSteps(isBusiness: boolean, signedIn: boolean): TutorialStep[] {
       eyebrow: 'PROFILE',
       title: signedIn ? 'YOUR POINTS & RANK' : 'JOIN THE CROWD',
       body: signedIn
-        ? 'Your balance, daily bonus, rank and settings.'
+        ? 'Your balance, daily bonus and rank. Replay this tour anytime from Settings.'
         : 'Sign in here to vote, collect points and propose events.',
       padding: TAB_PADDING,
     },
-    isBusiness
-      ? {
-          key: 'done',
-          route: '/(tabs)',
-          eyebrow: 'YOU’RE SET',
-          title: 'READY TO HOST',
-          body: 'When an event hits your threshold, open it and tap CLAIM to make it official.',
-        }
-      : {
-          key: 'done',
-          route: '/(tabs)',
-          eyebrow: 'YOU’RE SET',
-          title: 'POINTS ARE YOUR VOICE',
-          body: 'Open an event, tap I’M GOING, then HYPE IT UP to push it into the Top 5.',
-        }
+    {
+      key: 'done',
+      route: '/(tabs)',
+      eyebrow: 'YOU’RE SET',
+      title: 'POINTS ARE YOUR VOICE',
+      body: 'Open an event, tap I’M GOING, then HYPE IT UP to push it into the Top 5.',
+    }
   )
 
   return steps
@@ -208,10 +190,10 @@ async function findSettledTarget(id: string): Promise<TutorialRect | null> {
 }
 
 export function TutorialOverlay({ onFinish }: { onFinish: () => void }) {
-  const { isBusiness, session } = useAuth()
+  const { session } = useAuth()
   const window = useWindowDimensions()
   const insets = useSafeAreaInsets()
-  const steps = useMemo(() => buildSteps(isBusiness, Boolean(session)), [isBusiness, session])
+  const steps = useMemo(() => buildSteps(Boolean(session)), [session])
 
   const rootRef = useRef<React.ComponentRef<typeof View>>(null)
   const rootSize = useRef({ width: window.width, height: window.height })

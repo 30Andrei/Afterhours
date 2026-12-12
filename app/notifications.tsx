@@ -56,6 +56,7 @@ function NotificationCard({
   const isPoints = notification.type === 'event_points'
   const isDropApproved = notification.type === 'drop_approved'
   const isDropRejected = notification.type === 'drop_rejected'
+  const isBusinessThreshold = notification.type === 'business_threshold_reached'
   const actorName = notification.actor ? socialDisplayName(notification.actor) : 'Someone'
 
   let detail: string
@@ -101,7 +102,15 @@ function NotificationCard({
           ]}>
           <Feather
             name={
-              isDropApproved ? 'log-out' : isDropRejected ? 'shield' : isPoints ? 'award' : 'map-pin'
+              isDropApproved
+                ? 'log-out'
+                : isDropRejected
+                  ? 'shield'
+                  : isBusinessThreshold
+                    ? 'trending-up'
+                    : isPoints
+                      ? 'award'
+                      : 'map-pin'
             }
             size={18}
             color={AfterhoursTheme.textDark}
@@ -123,9 +132,11 @@ function NotificationCard({
               ? `Drop approved: you’re no longer hosting ${eventName}`
               : isDropRejected
                 ? `Drop declined: you’re still hosting ${eventName}`
-                : isPoints
-                  ? `${notification.points ?? 0} points added to your event`
-                  : `New event near you: ${eventName}`}
+                : isBusinessThreshold
+                  ? `${eventName} reached ${notification.points ?? 50}+ interested people`
+                  : isPoints
+                    ? `${notification.points ?? 0} points added to your event`
+                    : `New event near you: ${eventName}`}
           </Text>
         )}
         {notification.type === 'following_created_event' ? (
