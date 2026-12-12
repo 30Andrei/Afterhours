@@ -15,13 +15,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { EventListCard } from '@/components/events/EventListCard'
-import {
-  countActiveFilters,
-  DEFAULT_EXPLORE_FILTERS,
-  ExploreFiltersModal,
-  formatFilterStartDate,
-  type ExploreFiltersState,
-} from '@/components/events/ExploreFiltersModal'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { HomeHeader } from '@/components/home/HomeHeader'
@@ -40,68 +33,21 @@ export default function ExploreTabScreen() {
   const { session, refreshProfile } = useAuth()
   const { goingIds, reload: reloadGoingIds } = useGoingEventIds()
   const { unreadCount } = useNotifications(session?.user.id ?? null, coordinate)
-  const [filters, setFilters] = useState<ExploreFiltersState>(DEFAULT_EXPLORE_FILTERS)
-  const [filtersVisible, setFiltersVisible] = useState(false)
   const [searchVisible, setSearchVisible] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string | null>(null)
 
-  const activeFilterCount = countActiveFilters(filters)
   const displayedEvents = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
-    const startOfSelectedDate = filters.startDate
-      ? new Date(
-          filters.startDate.getFullYear(),
-          filters.startDate.getMonth(),
-          filters.startDate.getDate()
-        ).getTime()
-      : null
-    const endOfSelectedDate = filters.startDate
-      ? new Date(
-          filters.startDate.getFullYear(),
-          filters.startDate.getMonth(),
-          filters.startDate.getDate() + 1
-        ).getTime()
-      : null
-    const parsedMinPrice = filters.minPrice !== '' ? Number(filters.minPrice) : null
-    const hasMinPrice = parsedMinPrice !== null && !Number.isNaN(parsedMinPrice)
+    if (!query) return events
 
-    return events.filter((event) => {
-      if (query) {
-        const matchesQuery = [event.artist_name, event.venue_name, event.genre].some((value) =>
-          value.toLowerCase().includes(query)
-        )
-        if (!matchesQuery) return false
-      }
-
-      if (startOfSelectedDate !== null && endOfSelectedDate !== null) {
-        const eventTime = new Date(event.event_at).getTime()
-        if (
-          Number.isNaN(eventTime) ||
-          eventTime < startOfSelectedDate ||
-          eventTime >= endOfSelectedDate
-        ) {
-          return false
-        }
-      }
-
-      if (hasMinPrice) {
-        const eventPrice = (event as { price?: number | null }).price
-        if (typeof eventPrice === 'number' && eventPrice < parsedMinPrice) return false
-      }
-
-      if (filters.genres.length > 0) {
-        const eventGenre = event.genre.toLowerCase()
-        const matchesGenre = filters.genres.some(
-          (g) => g.id === event.genre_id || g.genre.toLowerCase() === eventGenre
-        )
-        if (!matchesGenre) return false
-      }
-
-      return true
-    })
-  }, [events, filters, searchQuery])
+    return events.filter((event) =>
+      [event.artist_name, event.venue_name, event.genre].some((value) =>
+        value.toLowerCase().includes(query)
+      )
+    )
+  }, [events, searchQuery])
 
   const handleRefresh = async () => {
     if (refreshing) return
@@ -121,48 +67,6 @@ export default function ExploreTabScreen() {
     }
     setRefreshing(false)
   }
-
-  const activeFilterItems = [
-    ...(filters.startDate
-      ? [
-          {
-            key: 'start-date',
-            icon: 'calendar' as const,
-            label: `FROM ${formatFilterStartDate(filters.startDate).toUpperCase()}`,
-            accessibilityLabel: 'Edit start date filter',
-            clearLabel: 'Clear start date filter',
-            onClear: () => setFilters((c) => ({ ...c, startDate: null })),
-          },
-        ]
-      : []),
-    ...(filters.minPrice !== ''
-      ? [
-          {
-            key: 'min-price',
-            icon: 'tag' as const,
-            label: filters.minPrice === '0' ? 'MIN 0 RON' : `MIN ${filters.minPrice}+ RON`,
-            accessibilityLabel: 'Edit minimum price filter',
-            clearLabel: 'Clear minimum price filter',
-            onClear: () => setFilters((c) => ({ ...c, minPrice: '' })),
-          },
-        ]
-      : []),
-    ...(filters.genres.length > 0
-      ? [
-          {
-            key: 'genre',
-            icon: 'music' as const,
-            label:
-              filters.genres.length === 1
-                ? filters.genres[0].genre.toUpperCase()
-                : `${filters.genres[0].genre.toUpperCase()} +${filters.genres.length - 1}`,
-            accessibilityLabel: 'Edit music genre filter',
-            clearLabel: 'Clear music genre filter',
-            onClear: () => setFilters((c) => ({ ...c, genres: [] })),
-          },
-        ]
-      : []),
-  ]
 
   const openEvent = (eventId: string) => {
     router.push({ pathname: '/event/[id]', params: { id: eventId } })
@@ -221,65 +125,6 @@ export default function ExploreTabScreen() {
                     SEARCH
                   </Text>
                 </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Open event filters"
-                  onPress={() => setFiltersVisible(true)}
-                  style={({ pressed }) => [
-                    styles.filtersButton,
-                    activeFilterCount > 0 && styles.filtersButtonActive,
-                    pressed && styles.filterPressed,
-                  ]}>
-                  <Feather
-                    name="sliders"
-                    size={13}
-                    color={activeFilterCount > 0 ? AfterhoursTheme.textDark : AfterhoursTheme.lime}
-                  />
-                  <Text
-                    style={[
-                      styles.filtersButtonText,
-                      activeFilterCount > 0 && styles.filtersButtonTextActive,
-                    ]}>
-                    FILTERS
-                  </Text>
-                  {activeFilterCount > 0 ? (
-                    <View style={styles.countBadge}>
-                      <Text style={styles.countBadgeText}>{activeFilterCount}</Text>
-                    </View>
-                  ) : null}
-                </Pressable>
-
-                {activeFilterItems.map((item) => (
-                  <View key={item.key} style={styles.filterPill}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={item.accessibilityLabel}
-                      onPress={() => setFiltersVisible(true)}
-                      style={styles.filterPillMain}>
-                      <Feather name={item.icon} size={12} color={AfterhoursTheme.lime} />
-                      <Text style={styles.filterPillText}>{item.label}</Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={item.clearLabel}
-                      hitSlop={6}
-                      onPress={item.onClear}
-                      style={styles.filterPillClear}>
-                      <Feather name="x" size={12} color={AfterhoursTheme.lime} />
-                    </Pressable>
-                  </View>
-                ))}
-
-                {activeFilterCount > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Reset all filters"
-                    onPress={() => setFilters(DEFAULT_EXPLORE_FILTERS)}
-                    style={({ pressed }) => [styles.clearAllButton, pressed && styles.filterPressed]}>
-                    <Text style={styles.clearAllText}>CLEAR ALL</Text>
-                  </Pressable>
-                ) : null}
               </ScrollView>
 
               {searchVisible ? (
@@ -345,12 +190,6 @@ export default function ExploreTabScreen() {
               <EventListCard event={item} onPress={openEvent} going={goingIds.has(item.id)} />
             </View>
           )}
-        />
-        <ExploreFiltersModal
-          visible={filtersVisible}
-          filters={filters}
-          onClose={() => setFiltersVisible(false)}
-          onApply={setFilters}
         />
       </SafeAreaView>
     </GraffitiBackground>

@@ -1,18 +1,27 @@
 import { Feather } from '@expo/vector-icons'
 import { router } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
   Image,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+
+import {
+  countActiveFilters,
+  DEFAULT_EXPLORE_FILTERS,
+  ExploreFiltersModal,
+  formatFilterStartDate,
+  type ExploreFiltersState,
+} from '@/components/events/ExploreFiltersModal'
 
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { LogoHeader } from '@/components/LogoHeader'
@@ -75,11 +84,108 @@ export default function SearchScreen() {
   const [category, setCategory] = useState<SearchCategory>('events')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchRowItem[]>([])
+  const [filters, setFilters] = useState<ExploreFiltersState>(DEFAULT_EXPLORE_FILTERS)
+  const [filtersVisible, setFiltersVisible] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const requestId = useRef(0)
 
   const activeTab = CATEGORY_TABS.find((tab) => tab.key === category) ?? CATEGORY_TABS[0]
+  const activeFilterCount = countActiveFilters(filters)
+
+  const displayedResults = useMemo(() => {
+    if (category !== 'events' || activeFilterCount === 0) return results
+
+    const startOfSelectedDate = filters.startDate
+      ? new Date(
+          filters.startDate.getFullYear(),
+          filters.startDate.getMonth(),
+          filters.startDate.getDate()
+        ).getTime()
+      : null
+    const endOfSelectedDate = filters.startDate
+      ? new Date(
+          filters.startDate.getFullYear(),
+          filters.startDate.getMonth(),
+          filters.startDate.getDate() + 1
+        ).getTime()
+      : null
+    const parsedMinPrice = filters.minPrice !== '' ? Number(filters.minPrice) : null
+    const hasMinPrice = parsedMinPrice !== null && !Number.isNaN(parsedMinPrice)
+
+    return results.filter((item) => {
+      if (item.kind !== 'events') return true
+      const event = item.data
+
+      if (startOfSelectedDate !== null && endOfSelectedDate !== null) {
+        const eventTime = new Date(event.event_at).getTime()
+        if (
+          Number.isNaN(eventTime) ||
+          eventTime < startOfSelectedDate ||
+          eventTime >= endOfSelectedDate
+        ) {
+          return false
+        }
+      }
+
+      if (hasMinPrice) {
+        const eventPrice = (event as { price?: number | null }).price
+        if (typeof eventPrice === 'number' && eventPrice < parsedMinPrice) return false
+      }
+
+      if (filters.genres.length > 0) {
+        const eventGenre = event.genre.toLowerCase()
+        const matchesGenre = filters.genres.some(
+          (g) => g.id === event.genre_id || g.genre.toLowerCase() === eventGenre
+        )
+        if (!matchesGenre) return false
+      }
+
+      return true
+    })
+  }, [activeFilterCount, category, filters, results])
+
+  const activeFilterItems = [
+    ...(filters.startDate
+      ? [
+          {
+            key: 'start-date',
+            icon: 'calendar' as const,
+            label: `FROM ${formatFilterStartDate(filters.startDate).toUpperCase()}`,
+            accessibilityLabel: 'Edit start date filter',
+            clearLabel: 'Clear start date filter',
+            onClear: () => setFilters((c) => ({ ...c, startDate: null })),
+          },
+        ]
+      : []),
+    ...(filters.minPrice !== ''
+      ? [
+          {
+            key: 'min-price',
+            icon: 'tag' as const,
+            label: filters.minPrice === '0' ? 'MIN 0 RON' : `MIN ${filters.minPrice}+ RON`,
+            accessibilityLabel: 'Edit minimum price filter',
+            clearLabel: 'Clear minimum price filter',
+            onClear: () => setFilters((c) => ({ ...c, minPrice: '' })),
+          },
+        ]
+      : []),
+    ...(filters.genres.length > 0
+      ? [
+          {
+            key: 'genre',
+            icon: 'music' as const,
+            label:
+              filters.genres.length === 1
+                ? filters.genres[0].genre.toUpperCase()
+                : `${filters.genres[0].genre.toUpperCase()} +${filters.genres.length - 1}`,
+            accessibilityLabel: 'Edit music genre filter',
+            clearLabel: 'Clear music genre filter',
+            onClear: () => setFilters((c) => ({ ...c, genres: [] })),
+          },
+        ]
+      : []),
+  ]
 
   const runSearch = useCallback(async (targetCategory: SearchCategory, searchText: string) => {
     const currentRequestId = ++requestId.current
@@ -266,12 +372,77 @@ export default function SearchScreen() {
               )
             })}
           </View>
+
+          {category === 'events' ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterBarContent}
+              style={styles.filterBar}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open event filters"
+                onPress={() => setFiltersVisible(true)}
+                style={({ pressed }) => [
+                  styles.filtersButton,
+                  activeFilterCount > 0 && styles.filtersButtonActive,
+                  pressed && styles.filterPressed,
+                ]}>
+                <Feather
+                  name="sliders"
+                  size={13}
+                  color={activeFilterCount > 0 ? AfterhoursTheme.textDark : AfterhoursTheme.lime}
+                />
+                <Text
+                  style={[
+                    styles.filtersButtonText,
+                    activeFilterCount > 0 && styles.filtersButtonTextActive,
+                  ]}>
+                  FILTERS
+                </Text>
+                {activeFilterCount > 0 ? (
+                  <View style={styles.countBadge}>
+                    <Text style={styles.countBadgeText}>{activeFilterCount}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+
+              {activeFilterItems.map((item) => (
+                <View key={item.key} style={styles.activeFilterChip}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={item.accessibilityLabel}
+                    onPress={() => setFiltersVisible(true)}
+                    style={({ pressed }) => [
+                      styles.activeFilterBody,
+                      pressed && styles.filterPressed,
+                    ]}>
+                    <Feather name={item.icon} size={12} color={AfterhoursTheme.lime} />
+                    <Text style={styles.activeFilterText}>{item.label}</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={item.clearLabel}
+                    hitSlop={8}
+                    onPress={item.onClear}
+                    style={({ pressed }) => [
+                      styles.clearFilterButton,
+                      pressed && styles.filterPressed,
+                    ]}>
+                    <Feather name="x" size={12} color={AfterhoursTheme.textSecondary} />
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          ) : null}
         </View>
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>{sectionLabel}</Text>
-          {!loading && !error && query.trim().length > 0 ? (
-            <Text style={styles.sectionCount}>{results.length}</Text>
+          {!loading &&
+          !error &&
+          (query.trim().length > 0 || (category === 'events' && activeFilterCount > 0)) ? (
+            <Text style={styles.sectionCount}>{displayedResults.length}</Text>
           ) : null}
         </View>
 
@@ -288,7 +459,7 @@ export default function SearchScreen() {
           </View>
         ) : (
           <FlatList
-            data={results}
+            data={displayedResults}
             keyExtractor={(item) => `${item.kind}-${item.data.id}`}
             renderItem={renderResultItem}
             keyboardShouldPersistTaps="handled"
@@ -302,6 +473,14 @@ export default function SearchScreen() {
             }
           />
         )}
+        {category === 'events' ? (
+          <ExploreFiltersModal
+            visible={filtersVisible}
+            filters={filters}
+            onClose={() => setFiltersVisible(false)}
+            onApply={setFilters}
+          />
+        ) : null}
       </SafeAreaView>
     </GraffitiBackground>
   )
@@ -391,6 +570,81 @@ const styles = StyleSheet.create({
   tabLabelActive: {
     color: AfterhoursTheme.textDark,
     fontWeight: '800',
+  },
+  filterBar: {
+    marginTop: 12,
+  },
+  filterBarContent: {
+    gap: 8,
+    alignItems: 'center',
+  },
+  filtersButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 34,
+    paddingHorizontal: 13,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: AfterhoursTheme.surface,
+  },
+  filtersButtonActive: {
+    backgroundColor: AfterhoursTheme.lime,
+    borderColor: AfterhoursTheme.lime,
+  },
+  filterPressed: {
+    opacity: 0.75,
+  },
+  filtersButtonText: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  filtersButtonTextActive: {
+    color: AfterhoursTheme.textDark,
+  },
+  countBadge: {
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: AfterhoursTheme.textDark,
+  },
+  countBadgeText: {
+    color: AfterhoursTheme.lime,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  activeFilterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 34,
+    paddingLeft: 12,
+    paddingRight: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: AfterhoursTheme.border,
+    backgroundColor: AfterhoursTheme.surfaceElevated,
+    gap: 6,
+  },
+  activeFilterBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+  },
+  activeFilterText: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  clearFilterButton: {
+    padding: 4,
   },
   sectionHeader: {
     flexDirection: 'row',
