@@ -15,9 +15,12 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { EventListCard } from '@/components/events/EventListCard'
+import { FollowButton, FollowStats } from '@/components/social/FollowControls'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { AfterhoursTheme } from '@/constants/Colors'
+import { useAuth } from '@/lib/auth-context'
 import { type EventSummary } from '@/lib/events'
+import { fetchFollowStats, type FollowStats as FollowStatsData } from '@/lib/follows'
 import { fetchProfileEvents, type ProfileVotedEvent } from '@/lib/profile-events'
 import { supabase } from '@/lib/supabase'
 import { LogoHeader } from '@/components/LogoHeader'
@@ -27,6 +30,8 @@ type PublicProfile = {
   username: string
   avatar_path: string | null
   points: number
+  account_type: 'user' | 'business' | null
+  organization_name: string | null
 }
 
 type ProfileFeedItem =
@@ -50,7 +55,11 @@ function getPromoterRank(eventCount: number) {
 export default function UserProfileScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>()
   const profileId = Array.isArray(id) ? id[0] : id
+  const { session } = useAuth()
+  const viewerId = session?.user.id ?? null
   const [profile, setProfile] = useState<PublicProfile | null>(null)
+  const [followStats, setFollowStats] = useState<FollowStatsData | null>(null)
+  const [followError, setFollowError] = useState<string | null>(null)
   const [events, setEvents] = useState<EventSummary[]>([])
   const [votedEvents, setVotedEvents] = useState<ProfileVotedEvent[]>([])
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
@@ -81,13 +90,18 @@ export default function UserProfileScreen() {
       setError(null)
 
       try {
-        const [profileResult, profileEvents] = await Promise.all([
+        const [profileResult, profileEvents, stats] = await Promise.all([
           supabase
             .from('profiles')
-            .select('username, avatar_path, points')
+            .select('username, avatar_path, points, account_type, organization_name')
             .eq('id', profileId)
             .maybeSingle(),
           fetchProfileEvents(profileId),
+          // Follow stats are secondary: a failure shouldn't hide the profile
+          fetchFollowStats(profileId, viewerId).catch((caught) => {
+            console.error('[UserProfileScreen] Could not load follow stats:', caught)
+            return null
+          }),
         ])
 
         if (currentRequestId !== requestId.current) return
@@ -97,6 +111,7 @@ export default function UserProfileScreen() {
         if (currentRequestId !== requestId.current) return
 
         setProfile(profileResult.data as PublicProfile)
+        setFollowStats(stats)
         setEvents(profileEvents.organizedEvents)
         setVotedEvents(profileEvents.votedEvents)
       } catch (caught) {
@@ -112,7 +127,7 @@ export default function UserProfileScreen() {
         if (currentRequestId === requestId.current) setLoading(false)
       }
     },
-    [profileId]
+    [profileId, viewerId]
   )
 
   useEffect(() => {
@@ -305,6 +320,35 @@ export default function UserProfileScreen() {
                       <Text style={styles.rankRangeValue}>{rank.range}</Text>
                     </View>
                   ) : null}
+
+                  <View style={styles.socialBlock}>
+                    <FollowStats
+                      profileId={profileId ?? ''}
+                      followers={followStats?.followers ?? null}
+                      following={followStats?.following ?? null}
+                      showFollowing={profile.account_type !== 'business'}
+                    />
+                    {profileId ? (
+                      <FollowButton
+                        profileId={profileId}
+                        following={followStats?.isFollowing ?? false}
+                        onChange={(next) => {
+                          setFollowError(null)
+                          setFollowStats((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  isFollowing: next,
+                                  followers: Math.max(0, current.followers + (next ? 1 : -1)),
+                                }
+                              : current
+                          )
+                        }}
+                        onError={setFollowError}
+                      />
+                    ) : null}
+                    {followError ? <Text style={styles.followError}>{followError}</Text> : null}
+                  </View>
                 </View>
 
                 {error ? <Text style={styles.refreshError}>{error}</Text> : null}
@@ -360,6 +404,8 @@ export default function UserProfileScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
+  socialBlock: { alignSelf: 'stretch', alignItems: 'center', gap: 12, marginTop: 16 },
+  followError: { color: '#FF8888', fontSize: 12, textAlign: 'center' },
   phoneColumn: { flex: 1, width: '100%', maxWidth: 460, alignSelf: 'center' },
   listContent: { flexGrow: 1, paddingBottom: 28 },
   header: { paddingBottom: 16 },
