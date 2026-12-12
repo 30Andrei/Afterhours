@@ -14,7 +14,6 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
-import { PointsIcon } from '@/components/PointsIcon'
 import { SocialAvatar } from '@/components/social/SocialAvatar'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
@@ -64,26 +63,13 @@ function NotificationCard({
         notification.read_at === null && styles.unreadCard,
         pressed && styles.pressed,
       ]}>
-      {isFollower ? (
-        <View>
-          <SocialAvatar
-            path={notification.actor?.avatar_path ?? null}
-            size={48}
-            business={notification.actor?.account_type === 'business'}
-          />
-          <View style={styles.followBadge}>
-            <Feather name="user-plus" size={10} color={AfterhoursTheme.textDark} />
-          </View>
-        </View>
-      ) : (
-        <View style={styles.icon}>
-          {isPoints ? (
-            <PointsIcon size={18} />
-          ) : (
-            <Feather name="map-pin" size={18} color={AfterhoursTheme.textDark} />
-          )}
-        </View>
-      )}
+      <View style={styles.icon}>
+        {isPoints ? (
+          <Feather name="award" size={18} color={AfterhoursTheme.textDark} />
+        ) : (
+          <Feather name="map-pin" size={18} color={AfterhoursTheme.textDark} />
+        )}
+      </View>
       <View style={styles.notificationCopy}>
         {isFollower ? (
           <Text style={styles.followTitle}>

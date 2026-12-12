@@ -25,7 +25,6 @@ import { fetchFollowStats, type FollowStats as FollowStatsData } from '@/lib/fol
 import { fetchProfileEvents, type ProfileVotedEvent } from '@/lib/profile-events'
 import { supabase } from '@/lib/supabase'
 import { LogoHeader } from '@/components/LogoHeader'
-import { PointsIcon } from '@/components/PointsIcon'
 
 type PublicProfile = {
   username: string
