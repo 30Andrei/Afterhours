@@ -18,6 +18,7 @@ interface HeroEventCardProps {
   onJoinPress: (eventId: EventSummary['id']) => void;
   /** The signed-in user already marked "I'm going" on this event. */
   going?: boolean;
+  isBusiness?: boolean;
 }
 
 /**
@@ -33,8 +34,9 @@ export function HeroEventCard({
   dimOpacity,
   onJoinPress,
   going = false,
+  isBusiness = false,
 }: HeroEventCardProps) {
-  // Scheduled events keep GET TICKETS; otherwise show the user's RSVP status
+  // Scheduled events keep GET TICKETS for regular users; otherwise show the user's RSVP status
   const showGoing = going && !event.scheduled;
   const dateLabel = useMemo(() => formatEventDate(event.event_at), [event.event_at]);
   const imageSource = { uri: event.artist_image_url };
@@ -115,28 +117,30 @@ export function HeroEventCard({
             ) : null}
           </View>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              event.scheduled
-                ? 'View scheduled event tickets'
-                : showGoing
-                  ? "You're going. View event"
-                  : 'View event'
-            }
-            onPress={() => onJoinPress(event.id)}
-            style={[styles.actionButton, showGoing && styles.goingButton]}>
-            {showGoing ? (
-              <View style={styles.goingContent}>
-                <Feather name="check" size={13} color={AfterhoursTheme.textPrimary} />
-                <Text style={[styles.actionButtonText, styles.goingButtonText]}>I’M GOING</Text>
-              </View>
-            ) : (
-              <Text style={styles.actionButtonText}>
-                {event.scheduled ? 'GET TICKETS' : 'VIEW EVENT'}
-              </Text>
-            )}
-          </Pressable>
+          {!isBusiness || !event.scheduled ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                event.scheduled
+                  ? 'View scheduled event tickets'
+                  : showGoing
+                    ? "You're going. View event"
+                    : 'View event'
+              }
+              onPress={() => onJoinPress(event.id)}
+              style={[styles.actionButton, showGoing && styles.goingButton]}>
+              {showGoing ? (
+                <View style={styles.goingContent}>
+                  <Feather name="check" size={13} color={AfterhoursTheme.textPrimary} />
+                  <Text style={[styles.actionButtonText, styles.goingButtonText]}>I’M GOING</Text>
+                </View>
+              ) : (
+                <Text style={styles.actionButtonText}>
+                  {event.scheduled ? 'GET TICKETS' : 'VIEW EVENT'}
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
         </View>
 
         {/* Clean dark scrim over the whole card when positioned on the left/right edges */}

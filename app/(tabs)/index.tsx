@@ -121,7 +121,7 @@ export default function HomeScreen() {
   const { events, loading: eventsLoading, error: eventsError, reload: reloadEvents } =
     usePopularEvents();
   const { goingIds, reload: reloadGoingIds } = useGoingEventIds();
-  const { session, refreshProfile } = useAuth();
+  const { session, isBusiness, refreshProfile } = useAuth();
   const { unreadCount } = useNotifications(session?.user.id ?? null, coordinate);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -214,6 +214,7 @@ export default function HomeScreen() {
               error={eventsError}
               reload={reloadEvents}
               goingIds={goingIds}
+              isBusiness={isBusiness}
             />
 
             <ExploreBanner onExplorePress={handleExplorePress} />
