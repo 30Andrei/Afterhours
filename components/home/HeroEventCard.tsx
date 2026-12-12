@@ -5,6 +5,7 @@ import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native
 
 import { AfterhoursTheme } from '@/constants/Colors';
 import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
+import { CARD_MEDIA_HEIGHT } from './heroCarouselLayout';
 
 interface HeroEventCardProps {
   event: EventSummary;
@@ -139,7 +140,7 @@ const styles = StyleSheet.create({
     opacity: 0.94,
   },
   mediaWrapper: {
-    height: 464,
+    height: CARD_MEDIA_HEIGHT,
     width: '100%',
     position: 'relative',
   },

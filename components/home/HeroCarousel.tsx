@@ -9,14 +9,12 @@ import React, {
   useState,
 } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   type FlatList,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
   type StyleProp,
   type ViewProps,
@@ -25,7 +23,15 @@ import {
 
 import { AfterhoursTheme } from '@/constants/Colors';
 import type { EventSummary } from '@/lib/events'
+import { HeroCarouselSkeleton } from './HeroCarouselSkeleton';
 import { HeroEventCard } from './HeroEventCard';
+import {
+  DOTS_MARGIN_TOP,
+  LIST_VERTICAL_PADDING,
+  PERSPECTIVE,
+  SIDE_ROTATION,
+  useHeroCarouselLayout,
+} from './heroCarouselLayout';
 
 interface HeroCarouselProps {
   onJoinPress: (eventId: EventSummary['id']) => void;
@@ -44,13 +50,6 @@ interface CarouselSlot {
   event: EventSummary;
 }
 
-const MAX_CONTAINER_WIDTH = 460;
-// Card width as a fraction of the container (bigger = larger cards)
-const CARD_WIDTH_RATIO = 0.84;
-// Snap distance as a fraction of card width. Below 1 means neighbours overlap and peek out
-const SNAP_RATIO = 0.78;
-const SIDE_ROTATION = 40; // degrees
-const PERSPECTIVE = 1200;
 // Repeating the 5 events 5 times keeps wrap-around seamless without jumping every cycle
 const LOOP_CYCLES = 5;
 const MIDDLE_CYCLE = 2;
@@ -78,11 +77,7 @@ function CarouselCell({ index, style, ...props }: CarouselCellProps) {
  * Only rendered once events have loaded, because its animated values are sized from `events`.
  */
 function CarouselContent({ events, onJoinPress }: CarouselContentProps) {
-  const { width: windowWidth } = useWindowDimensions();
-  const containerWidth = Math.min(windowWidth, MAX_CONTAINER_WIDTH);
-  const cardWidth = Math.round(containerWidth * CARD_WIDTH_RATIO);
-  const snapInterval = Math.round(cardWidth * SNAP_RATIO);
-  const sideInset = Math.max(0, Math.round((containerWidth - snapInterval) / 2));
+  const { cardWidth, snapInterval, sideInset } = useHeroCarouselLayout();
 
   const count = events.length;
   const initialSlot = MIDDLE_CYCLE * count;
@@ -199,7 +194,7 @@ function CarouselContent({ events, onJoinPress }: CarouselContentProps) {
           })}
           CellRendererComponent={CarouselCell}
           // Vertical padding keeps the tilted cards from being clipped
-          contentContainerStyle={{ paddingHorizontal: sideInset, paddingVertical: 16 }}
+          contentContainerStyle={{ paddingHorizontal: sideInset, paddingVertical: LIST_VERTICAL_PADDING }}
           scrollEventThrottle={16}
           onScroll={handleScroll}
           onMomentumScrollEnd={handleMomentumEnd}
@@ -285,15 +280,9 @@ function CarouselContent({ events, onJoinPress }: CarouselContentProps) {
 
 /** Renders the five most popular upcoming events. */
 export function HeroCarousel({ onJoinPress, events, loading, error, reload }: HeroCarouselProps) {
-  if (loading) {
-    return (
-      <View style={styles.section}>
-        <Text style={styles.sectionLabel}>TOP 5 BY POINTS</Text>
-        <View style={styles.stateBox}>
-          <ActivityIndicator color={AfterhoursTheme.lime} />
-        </View>
-      </View>
-    );
+  // Skeleton only on the first load; when refetching on focus keep showing the current cards
+  if (loading && events.length === 0) {
+    return <HeroCarouselSkeleton />;
   }
 
   if (error || events.length === 0) {
@@ -319,7 +308,8 @@ export function HeroCarousel({ onJoinPress, events, loading, error, reload }: He
     );
   }
 
-  return <CarouselContent events={events} onJoinPress={onJoinPress} />;
+  // Remount if the number of events changes, since the dot animations are sized at mount
+  return <CarouselContent key={events.length} events={events} onJoinPress={onJoinPress} />;
 }
 
 const styles = StyleSheet.create({
@@ -354,7 +344,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: 6,
-    marginTop: 12,
+    marginTop: DOTS_MARGIN_TOP,
   },
   dotBase: {
     height: 6,
