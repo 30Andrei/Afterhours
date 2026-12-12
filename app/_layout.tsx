@@ -2,8 +2,10 @@ import { useFonts } from 'expo-font';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
+import { View } from 'react-native';
 import 'react-native-reanimated';
 
+import { AppIntro } from '@/components/AppIntro';
 import { ImageViewerProvider } from '@/components/ImageViewer';
 import { FriendsGoingProvider } from '@/components/social/FriendsGoing';
 import { AuthProvider } from '@/lib/auth-context';
@@ -32,17 +34,18 @@ export default function RootLayout() {
     if (error) throw error;
   }, [error]);
 
-  useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
-
   if (!loaded) {
     return null;
   }
 
-  return <RootLayoutNav />;
+  // The native splash stays up until the intro overlay (same logo, same spot) is on screen,
+  // then the intro scales the logo up and fades it out over the app.
+  return (
+    <View style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
+      <RootLayoutNav />
+      <AppIntro onReady={() => void SplashScreen.hideAsync()} />
+    </View>
+  );
 }
 
 function RootLayoutNav() {
