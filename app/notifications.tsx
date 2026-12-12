@@ -56,6 +56,7 @@ function NotificationCard({
   const isPoints = notification.type === 'event_points'
   const isDropApproved = notification.type === 'drop_approved'
   const isDropRejected = notification.type === 'drop_rejected'
+  const isBusinessThreshold = notification.type === 'business_threshold_reached'
   const isHappening = notification.type === 'event_happening'
   const isExpired = notification.type === 'event_expired'
   const actorName = notification.actor ? socialDisplayName(notification.actor) : 'Someone'
@@ -109,15 +110,23 @@ function NotificationCard({
           <Feather
             name={
               isDropApproved
+               
                 ? 'log-out'
+               
                 : isDropRejected
+                 
                   ? 'shield'
+                  : isBusinessThreshold
+                    ? 'trending-up'
+                   
                   : isHappening
                     ? 'zap'
                     : isExpired
                       ? 'rotate-ccw'
                       : isPoints
+                     
                         ? 'award'
+                     
                         : 'map-pin'
             }
             size={18}
@@ -140,13 +149,15 @@ function NotificationCard({
               ? `Drop approved: you’re no longer hosting ${eventName}`
               : isDropRejected
                 ? `Drop declined: you’re still hosting ${eventName}`
-                : isHappening
+                : isBusinessThreshold
+                  ? `${eventName} reached ${notification.points ?? 50}+ interested people`
+                  : isHappening
                   ? `It’s happening: ${eventName}`
                   : isExpired
                     ? `${notification.points ?? 0} points back from ${eventName}`
                     : isPoints
-                      ? `${notification.points ?? 0} points added to your event`
-                      : `New event near you: ${eventName}`}
+                        ? `${notification.points ?? 0} points added to your event`
+                        : `New event near you: ${eventName}`}
           </Text>
         )}
         {notification.type === 'following_created_event' ? (
