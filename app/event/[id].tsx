@@ -1128,7 +1128,7 @@ export default function EventDetailsScreen() {
                           </Text>
                         </View>
 
-                        {hosting.ticket_url ? (
+                        {!isBusiness && hosting.ticket_url ? (
                           <Pressable
                             onPress={() => {
                               haptics.light()
@@ -1139,16 +1139,16 @@ export default function EventDetailsScreen() {
                             <Text style={styles.hostTicketsText}>GET TICKETS</Text>
                             <Feather name="arrow-up-right" size={16} color={AfterhoursTheme.textDark} />
                           </Pressable>
-                        ) : (
+                        ) : !isBusiness ? (
                           <View style={styles.hostTicketsTba}>
                             <Feather name="clock" size={15} color="#FFC94D" />
                             <Text style={styles.hostTicketsTbaText}>{TICKETS_TBA_LABEL}</Text>
                           </View>
-                        )}
+                        ) : null}
                       </View>
                     ) : null}
 
-                    {event.scheduled ? (
+                    {event.scheduled && !isBusiness ? (
                       <View style={styles.actionCard}>
                         <View style={styles.scheduledHeader}>
                           <View style={styles.scheduledDetailBadge}>

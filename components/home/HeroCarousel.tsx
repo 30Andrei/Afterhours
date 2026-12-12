@@ -41,9 +41,13 @@ interface HeroCarouselProps {
   reload: (showLoading?: boolean) => Promise<void>;
   /** Event IDs the user has marked "I'm going" on. */
   goingIds?: ReadonlySet<string>;
+  isBusiness?: boolean;
 }
 
-interface CarouselContentProps extends Pick<HeroCarouselProps, 'onJoinPress' | 'goingIds'> {
+interface CarouselContentProps extends Pick<
+  HeroCarouselProps,
+  'onJoinPress' | 'goingIds' | 'isBusiness'
+> {
   events: EventSummary[];
 }
 
@@ -78,7 +82,7 @@ function CarouselCell({ index, style, ...props }: CarouselCellProps) {
  *
  * Only rendered once events have loaded, because its animated values are sized from `events`.
  */
-function CarouselContent({ events, onJoinPress, goingIds }: CarouselContentProps) {
+function CarouselContent({ events, onJoinPress, goingIds, isBusiness }: CarouselContentProps) {
   const { cardWidth, snapInterval, sideInset } = useHeroCarouselLayout();
 
   const count = events.length;
@@ -261,6 +265,7 @@ function CarouselContent({ events, onJoinPress, goingIds }: CarouselContentProps
                   dimOpacity={dimOpacity}
                   onJoinPress={onJoinPress}
                   going={goingIds?.has(item.event.id) ?? false}
+                  isBusiness={isBusiness}
                 />
               </Animated.View>
             );
@@ -291,6 +296,7 @@ export function HeroCarousel({
   error,
   reload,
   goingIds,
+  isBusiness,
 }: HeroCarouselProps) {
   // Skeleton only on the first load; when refetching on focus keep showing the current cards
   if (loading && events.length === 0) {
@@ -327,6 +333,7 @@ export function HeroCarousel({
       events={events}
       onJoinPress={onJoinPress}
       goingIds={goingIds}
+      isBusiness={isBusiness}
     />
   );
 }
