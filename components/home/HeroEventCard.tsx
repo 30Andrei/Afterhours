@@ -4,7 +4,6 @@ import React, { useMemo } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AfterhoursTheme } from '@/constants/Colors';
-import { PointsIcon } from '@/components/PointsIcon';
 import { formatEventDate, isHypedEvent, type EventSummary } from '@/lib/events'
 import { FriendsGoingBadge } from '@/components/social/FriendsGoing';
 import { CARD_MEDIA_HEIGHT } from './heroCarouselLayout';
@@ -71,7 +70,6 @@ export function HeroEventCard({
 
           {/* Date pill in top-left corner */}
           <View style={styles.pointsPill}>
-            <PointsIcon size={12} />
             <Text style={styles.statsText}>{event.total_points} POINTS</Text>
           </View>
 

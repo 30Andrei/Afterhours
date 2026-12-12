@@ -18,7 +18,6 @@ import {
 
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { EventListCard } from '@/components/events/EventListCard'
-import { PointsIcon } from '@/components/PointsIcon'
 import { FollowStats } from '@/components/social/FollowControls'
 import { fetchFollowStats, type FollowStats as FollowStatsData } from '@/lib/follows'
 import { AfterhoursTheme } from '@/constants/Colors'
@@ -928,9 +927,6 @@ export function AccountPanel({
                 <View>
                   <Text style={styles.businessCardEyebrow}>YOUR POINTS</Text>
                   <Text style={styles.points}>{profile.points}</Text>
-                </View>
-                <View style={styles.pointsIcon}>
-                  <PointsIcon size={21} />
                 </View>
               </View>
               <View style={styles.pointsActions}>
