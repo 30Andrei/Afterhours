@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { EventListCard } from '@/components/events/EventListCard'
 import { FollowButton, FollowStats } from '@/components/social/FollowControls'
+import { useImageViewer } from '@/components/ImageViewer'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
@@ -59,6 +60,7 @@ export default function UserProfileScreen() {
   const { session } = useAuth()
   const viewerId = session?.user.id ?? null
   const isOwnProfile = Boolean(viewerId && viewerId === profileId)
+  const openImage = useImageViewer()
   const [profile, setProfile] = useState<PublicProfile | null>(null)
   const [followStats, setFollowStats] = useState<FollowStatsData | null>(null)
   const [followError, setFollowError] = useState<string | null>(null)
@@ -290,7 +292,12 @@ export default function UserProfileScreen() {
                       </View>
                   ) : null}
                   {avatarUrl ? (
-                    <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+                    <Pressable
+                      accessibilityRole="imagebutton"
+                      accessibilityLabel="View profile photo"
+                      onPress={() => openImage({ uri: avatarUrl, title: `@${profile.username}` })}>
+                      <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+                    </Pressable>
                   ) : (
                     <View style={styles.avatarPlaceholder}>
                       <Feather name="user" size={29} color={AfterhoursTheme.lime} />

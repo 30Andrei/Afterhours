@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import 'react-native-reanimated';
 
+import { ImageViewerProvider } from '@/components/ImageViewer';
 import { FriendsGoingProvider } from '@/components/social/FriendsGoing';
 import { AuthProvider } from '@/lib/auth-context';
 import { loadHapticsPreference } from '@/lib/haptics';
@@ -52,6 +53,7 @@ function RootLayoutNav() {
   return (
     <AuthProvider>
       <ThemeProvider value={DarkTheme}>
+        <ImageViewerProvider>
         <FriendsGoingProvider>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0A0A0A' } }}>
           <Stack.Screen name="(tabs)" />
@@ -62,6 +64,7 @@ function RootLayoutNav() {
           <Stack.Screen name="modal" options={{ presentation: 'modal', headerShown: true }} />
         </Stack>
         </FriendsGoingProvider>
+        </ImageViewerProvider>
       </ThemeProvider>
     </AuthProvider>
   );

@@ -20,6 +20,7 @@ import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { EventListCard } from '@/components/events/EventListCard'
 import { PointsIcon } from '@/components/PointsIcon'
 import { FollowStats } from '@/components/social/FollowControls'
+import { useImageViewer } from '@/components/ImageViewer'
 import { fetchFollowStats, type FollowStats as FollowStatsData } from '@/lib/follows'
 import { AfterhoursTheme } from '@/constants/Colors'
 import {
@@ -157,6 +158,7 @@ export function AccountPanel({
   const [refreshing, setRefreshing] = useState(false)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [followStats, setFollowStats] = useState<FollowStatsData | null>(null)
+  const openImage = useImageViewer()
 
   const loadFollowStats = useCallback(async () => {
     try {
@@ -845,7 +847,12 @@ export function AccountPanel({
                 </View>
               </Pressable>
             ) : avatarUrl ? (
-              <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+              <Pressable
+                accessibilityRole="imagebutton"
+                accessibilityLabel="View your profile photo"
+                onPress={() => openImage({ uri: avatarUrl, title: `@${profile.username}` })}>
+                <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+              </Pressable>
             ) : (
               <View style={styles.avatarPlaceholder}>
                 <Feather name="user" size={29} color={AfterhoursTheme.lime} />
