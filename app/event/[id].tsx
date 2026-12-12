@@ -1220,7 +1220,7 @@ export default function EventDetailsScreen() {
                         {demandSummary ? (
                           <View style={styles.demandBox}>
                             <View style={styles.demandHero}>
-                              <Text style={styles.demandHeroLabel}>CONFIRMED ATTENDEES</Text>
+                              <Text style={styles.demandHeroLabel}>INTERESTED ATTENDEES</Text>
                               <Text style={styles.demandHeroValue}>
                                 {demandSummary.total_rsvps}
                               </Text>

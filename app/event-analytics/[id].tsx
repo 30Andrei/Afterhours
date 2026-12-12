@@ -273,9 +273,13 @@ export default function EventAnalyticsScreen() {
                       const show =
                         period === 'week' || index % 5 === 0 || index === current.days.length - 1
                       return (
-                        <Text key={d.day} style={styles.axisText}>
-                          {show ? axisLabel(d.day, period) : ''}
-                        </Text>
+                        <View key={d.day} style={styles.axisCell}>
+                          {show ? (
+                            <Text style={styles.axisText} numberOfLines={1}>
+                              {axisLabel(d.day, period)}
+                            </Text>
+                          ) : null}
+                        </View>
                       )
                     })}
                   </View>
@@ -362,7 +366,9 @@ const styles = StyleSheet.create({
   barEmpty: { backgroundColor: AfterhoursTheme.border },
   barActive: { backgroundColor: AfterhoursTheme.lime },
   axis: { flexDirection: 'row', marginTop: 6 },
-  axisText: { flex: 1, textAlign: 'center', color: AfterhoursTheme.textMuted, fontSize: 9, fontWeight: '700' },
+  axisCell: { flex: 1, alignItems: 'center', overflow: 'visible', height: 12 },
+  // Wider than its cell on purpose: labels are sparse, so they can overflow without overlapping.
+  axisText: { width: 24, textAlign: 'center', color: AfterhoursTheme.textMuted, fontSize: 9, fontWeight: '700' },
   emptyText: { color: AfterhoursTheme.textMuted, fontSize: 11, textAlign: 'center', marginTop: 10 },
   statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 },
   stat: {
