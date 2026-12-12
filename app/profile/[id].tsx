@@ -23,6 +23,7 @@ import {
   type EventSummary,
 } from '@/lib/events'
 import { supabase } from '@/lib/supabase'
+import { LogoHeader } from '@/components/LogoHeader'
 
 type PublicProfile = {
   username: string
@@ -216,6 +217,9 @@ export default function UserProfileScreen() {
       <GraffitiBackground>
         <StatusBar style="light" />
         <SafeAreaView style={styles.safeArea} edges={['top']}>
+          <View style={{marginHorizontal: 20, paddingVertical: 12}}>
+            <LogoHeader/>
+          </View>
           <View style={styles.state}>
             <ActivityIndicator size="large" color={AfterhoursTheme.lime} />
             <Text style={styles.stateText}>LOADING PROFILE</Text>
@@ -231,6 +235,9 @@ export default function UserProfileScreen() {
         <StatusBar style="light" />
         <SafeAreaView style={styles.safeArea} edges={['top']}>
           <View style={styles.phoneColumn}>
+            <View style={{marginHorizontal: 20, paddingVertical: 12}}>
+              <LogoHeader/>
+            </View>
             <Pressable onPress={handleBack} style={styles.backButton}>
               <Feather name="arrow-left" size={16} color={AfterhoursTheme.textPrimary} />
               <Text style={styles.backText}>BACK</Text>
@@ -264,6 +271,9 @@ export default function UserProfileScreen() {
             }
             ListHeaderComponent={
               <View style={styles.header}>
+                <View style={{marginHorizontal: 20, paddingVertical: 12}}>
+                  <LogoHeader/>
+                </View>
                 <Pressable onPress={handleBack} style={styles.backButton}>
                   <Feather name="arrow-left" size={16} color={AfterhoursTheme.textPrimary} />
                   <Text style={styles.backText}>BACK</Text>
