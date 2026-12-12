@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { GraffitiBackground } from '@/components/home/GraffitiBackground'
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { PointsIcon } from '@/components/PointsIcon'
+import { SocialAvatar } from '@/components/social/SocialAvatar'
 import { AfterhoursTheme } from '@/constants/Colors'
 import { useAuth } from '@/lib/auth-context'
 import { socialDisplayName } from '@/lib/follows'
@@ -63,15 +64,37 @@ function NotificationCard({
         notification.read_at === null && styles.unreadCard,
         pressed && styles.pressed,
       ]}>
-      <View style={styles.icon}>
-        {isFollower ? 'user-plus' : isPoints ? (
-          <PointsIcon size={18} />
-        ) : (
-          <Feather name="map-pin" size={18} color={AfterhoursTheme.textDark} />
-        )}
-      </View>
+      {isFollower ? (
+        <View>
+          <SocialAvatar
+            path={notification.actor?.avatar_path ?? null}
+            size={48}
+            business={notification.actor?.account_type === 'business'}
+          />
+          <View style={styles.followBadge}>
+            <Feather name="user-plus" size={10} color={AfterhoursTheme.textDark} />
+          </View>
+        </View>
+      ) : (
+        <View style={styles.icon}>
+          {isPoints ? (
+            <PointsIcon size={18} />
+          ) : (
+            <Feather name="map-pin" size={18} color={AfterhoursTheme.textDark} />
+          )}
+        </View>
+      )}
       <View style={styles.notificationCopy}>
-        <Text style={styles.notificationTitle}>{title}</Text>
+        {isFollower ? (
+          <Text style={styles.followTitle}>
+            <Text style={styles.followName}>
+              {notification.actor ? socialDisplayName(notification.actor) : 'Someone'}
+            </Text>
+            {' started following you'}
+          </Text>
+        ) : (
+          <Text style={styles.notificationTitle}>{title}</Text>
+        )}
         <Text style={styles.notificationDetail}>{detail}</Text>
       </View>
       {notification.read_at === null ? <View style={styles.unreadDot} /> : null}
@@ -265,6 +288,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   notificationCopy: { flex: 1 },
+  followBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: AfterhoursTheme.lime,
+    borderWidth: 2,
+    borderColor: '#0A0A0A',
+  },
+  followTitle: {
+    color: AfterhoursTheme.textPrimary,
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 21,
+  },
+  followName: { color: AfterhoursTheme.lime, fontWeight: '900' },
   notificationTitle: {
     color: AfterhoursTheme.textPrimary,
     fontSize: 13,
