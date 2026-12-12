@@ -85,7 +85,14 @@ export default function EventDetailsScreen() {
   const { id, created } = useLocalSearchParams<{ id?: string | string[]; created?: string | string[] }>()
   const eventId = Array.isArray(id) ? id[0] : id
   const createdParam = Array.isArray(created) ? created[0] : created
-  const { session, profile, isBusiness, activityCities, refreshProfile } = useAuth()
+  const {
+    session,
+    profile,
+    isBusiness,
+    activityCities,
+    businessVoteThreshold,
+    refreshProfile,
+  } = useAuth()
   const [event, setEvent] = useState<EventRecord | null>(null)
   const [creator, setCreator] = useState<EventCreator | null>(null)
   const [creatorLoading, setCreatorLoading] = useState(false)
@@ -566,9 +573,9 @@ export default function EventDetailsScreen() {
   const handleClaimOrganization = async () => {
     if (!event || !session || !isBusiness) return
     if (actionLock.current) return
-    if (event.total_points < BUSINESS_VOTE_THRESHOLD) {
+    if (event.total_points < businessVoteThreshold) {
       setNotice(
-        `This event needs at least ${BUSINESS_VOTE_THRESHOLD} points before your organization can claim it.`,
+        `This event needs at least ${businessVoteThreshold} points before your organization can claim it.`,
         true
       )
       return
@@ -952,24 +959,26 @@ export default function EventDetailsScreen() {
                     ) : isBusiness ? (
                       <View style={styles.actionCard}>
                         <View style={styles.businessHeaderRow}>
-                          <Text style={styles.actionTitle}>BUSINESS ORGANIZER VIEW</Text>
+                          <Text style={[styles.actionTitle, styles.businessHeaderTitle]}>
+                            BUSINESS ORGANIZER VIEW
+                          </Text>
                           <View
                             style={[
                               styles.thresholdPill,
-                              event.total_points >= BUSINESS_VOTE_THRESHOLD
+                              event.total_points >= businessVoteThreshold
                                 ? styles.thresholdPillReady
                                 : styles.thresholdPillPending,
                             ]}>
                             <Text
                               style={[
                                 styles.thresholdPillText,
-                                event.total_points >= BUSINESS_VOTE_THRESHOLD
+                                event.total_points >= businessVoteThreshold
                                   ? styles.thresholdPillTextReady
                                   : styles.thresholdPillTextPending,
                               ]}>
-                              {event.total_points >= BUSINESS_VOTE_THRESHOLD
+                              {event.total_points >= businessVoteThreshold
                                 ? 'THRESHOLD MET'
-                                : `${event.total_points}/${BUSINESS_VOTE_THRESHOLD} PTS`}
+                                : `${event.total_points}/${businessVoteThreshold} PTS`}
                             </Text>
                           </View>
                         </View>
@@ -1014,7 +1023,7 @@ export default function EventDetailsScreen() {
                           <Text style={styles.actionHint}>
                             Already claimed by: {demandSummary.claimed_org_name}
                           </Text>
-                        ) : event.total_points >= BUSINESS_VOTE_THRESHOLD ? (
+                        ) : event.total_points >= businessVoteThreshold ? (
                           <Pressable
                             disabled={busy}
                             onPress={handleClaimOrganization}
@@ -1028,7 +1037,7 @@ export default function EventDetailsScreen() {
                         ) : (
                           <Text style={styles.actionHint}>
                             This event can be claimed once it reaches{' '}
-                            {BUSINESS_VOTE_THRESHOLD} points.
+                            {businessVoteThreshold} points.
                           </Text>
                         )}
                       </View>
@@ -1764,7 +1773,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  businessHeaderTitle: { flex: 1, minWidth: 0 },
   thresholdPill: {
+    flexShrink: 0,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
