@@ -18,6 +18,7 @@ import {
 
 import { AfterhoursRefreshControl } from '@/components/AfterhoursRefreshControl'
 import { EventListCard } from '@/components/events/EventListCard'
+import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView'
 import { FollowStats } from '@/components/social/FollowControls'
 import { useImageViewer } from '@/components/ImageViewer'
 import { fetchFollowStats, type FollowStats as FollowStatsData } from '@/lib/follows'
@@ -815,11 +816,10 @@ export function AccountPanel({
 
   return (
     <>
-      <ScrollView
+      <KeyboardAwareScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         alwaysBounceVertical
-        keyboardShouldPersistTaps="handled"
         refreshControl={
           <AfterhoursRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }>
@@ -1326,7 +1326,7 @@ export function AccountPanel({
             </Pressable>
           ) : null}
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <Modal
         visible={showPointsModal}

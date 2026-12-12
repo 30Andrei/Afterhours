@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -20,6 +19,7 @@ import { useAuth } from '@/lib/auth-context'
 import type { EventQuestion, MapCoordinate } from '@/lib/events'
 import { supabase } from '@/lib/supabase'
 
+import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView'
 import { EventDateTimeField } from './EventDateTimeField'
 import { EventMapPicker } from './EventMapPicker'
 import { haptics } from '@/lib/haptics'
@@ -369,9 +369,8 @@ export function EventCreatePanel() {
   }
 
   return (
-    <ScrollView
+    <KeyboardAwareScrollView
       contentContainerStyle={styles.scrollContent}
-      keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}>
       <View style={styles.content} pointerEvents={busy ? 'none' : 'auto'}>
         <Text style={styles.eyebrow}>MAKE IT HAPPEN</Text>
@@ -590,7 +589,7 @@ export function EventCreatePanel() {
           )}
         </Pressable>
       </View>
-    </ScrollView>
+    </KeyboardAwareScrollView>
   )
 }
 

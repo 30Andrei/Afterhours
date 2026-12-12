@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons'
 import React, { useMemo, useState } from 'react'
 import {
   FlatList,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   StyleSheet,
@@ -203,7 +204,8 @@ export function CountyCityPicker({
         transparent
         animationType="fade"
         onRequestClose={closeDropdown}>
-        <View style={styles.modalBackdrop}>
+        {/* Shrinks with the keyboard so the result list stays above it while searching */}
+        <KeyboardAvoidingView behavior="padding" style={styles.modalBackdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={closeDropdown} />
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
@@ -297,7 +299,7 @@ export function CountyCityPicker({
               }}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   )

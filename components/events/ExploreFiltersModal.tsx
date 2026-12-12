@@ -189,7 +189,7 @@ export function ExploreFiltersModal({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         style={styles.backdrop}>
         <Pressable
           accessibilityRole="button"

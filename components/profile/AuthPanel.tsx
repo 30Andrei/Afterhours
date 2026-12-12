@@ -4,10 +4,7 @@ import type { User } from '@supabase/supabase-js'
 import React, { useEffect, useState } from 'react'
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -22,6 +19,7 @@ import {
   type BusinessLocationItem,
 } from '@/components/profile/CountyCityPicker'
 import { DateOfBirthField } from '@/components/profile/DateOfBirthField'
+import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView'
 import { LogoHeader } from '@/components/LogoHeader'
 import { synchronizeBusinessProfile } from '@/lib/business-profile'
 import { useAuth, type AccountType } from '@/lib/auth-context'
@@ -242,13 +240,9 @@ export function AuthPanel() {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}>
+    <KeyboardAwareScrollView
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}>
         <View style={styles.content}>
           <Pressable onPress={() => router.replace('/(tabs)')} style={styles.backLink}>
             <Feather name="arrow-left" size={16} color={AfterhoursTheme.textSecondary} />
@@ -452,8 +446,7 @@ export function AuthPanel() {
             table.
           </Text>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardAwareScrollView>
   )
 }
 
