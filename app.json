@@ -20,7 +20,8 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.RECORD_AUDIO"
-      ]
+      ],
+      "package": "com.afterhours.app"
     },
     "web": {
       "bundler": "metro",
@@ -54,7 +55,11 @@
         "asyncRoutes": {
           "web": true
         }
+      },
+      "eas": {
+        "projectId": "626949d2-6a69-4b13-a97b-98ee8d82b193"
       }
-    }
+    },
+    "owner": "eric_dragos"
   }
 }

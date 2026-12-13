@@ -177,11 +177,6 @@ export default function BusinessDashboardScreen() {
     )
   }, [cityScopedEvents, eligibleEvents, participantCount, thresholdFilter])
 
-  const totalParticipants = useMemo(
-    () => cityScopedEvents.reduce((sum, event) => sum + participantCount(event.id), 0),
-    [cityScopedEvents, participantCount]
-  )
-
   const readyByCity = useMemo(() => {
     return activityCities.map((city) => {
       const cityEvents = eventsInBusinessCities.filter((event) =>
@@ -417,10 +412,6 @@ export default function BusinessDashboardScreen() {
                           <View style={[styles.kpiCard, styles.kpiCardHighlight]}>
                             <Text style={styles.kpiLabelHighlight}>READY TO CLAIM</Text>
                             <Text style={styles.kpiValueHighlight}>{eligibleEvents.length}</Text>
-                          </View>
-                          <View style={styles.kpiCard}>
-                            <Text style={styles.kpiLabel}>PEOPLE GOING</Text>
-                            <Text style={styles.kpiValue}>{totalParticipants}</Text>
                           </View>
                           <View style={styles.kpiCard}>
                             <Text style={styles.kpiLabel}>EVENTS</Text>
